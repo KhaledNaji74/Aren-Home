@@ -5139,6 +5139,7 @@ async function handleAutonomousStatus(db) {
       return { parse_status: "invalid_json" };
     }
     const providers = [
+      detail.general_web_provider,
       detail.alternative_provider,
       detail.tertiary_provider
     ].filter(Boolean).map(provider => ({
@@ -5151,6 +5152,7 @@ async function handleAutonomousStatus(db) {
       ].filter(value => value !== null && value !== undefined))],
       queries_attempted: (provider.queries_attempted || []).length,
       candidates_found: Number(provider.candidates_found || 0),
+      pages_fetched: Number(provider.pages_fetched || 0),
       sources_saved: Number(provider.sources_saved || 0),
       error: provider.error || null
     }));
