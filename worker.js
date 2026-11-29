@@ -4272,6 +4272,7 @@ async function handleAutonomousClaimVerification(db, env) {
     SELECT c.id AS claim_id, c.research_id, c.claim,
            a.lesson_id, a.assessment AS primary_assessment,
            a.evidence_excerpt AS primary_excerpt,
+           a.reasoning AS primary_reasoning,
            a.source_id AS primary_source_id,
            ps.source_url AS primary_url, ps.source_host AS primary_host,
            ps.content AS primary_content,
@@ -4361,7 +4362,7 @@ async function handleAutonomousClaimVerification(db, env) {
             "\nFirst source host/DOI: " + selected.primary_host + " / " + selected.primary_doi +
             "\nFirst source preliminary assessment: " + selected.primary_assessment +
             "\nFirst source excerpt: " + String(selected.primary_excerpt || "").slice(0, 1800) +
-            "\nFirst source reasoning: " + String(selected.claim || "").slice(0, 1200) +
+            "\nFirst source reasoning: " + String(selected.primary_reasoning || "").slice(0, 1200) +
             "\nSecond source host/DOI: " + selected.secondary.source_host + " / " + selected.secondary_doi +
             "\nSecond source URL: " + selected.secondary.source_url +
             "\nSecond source text:\n" + body
