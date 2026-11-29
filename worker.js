@@ -3452,14 +3452,30 @@ async function handleResearchDiscover(db, url) {
             let candidateUrl;
             try { candidateUrl = new URL(link); } catch (_) { continue; }
             if (!["http:", "https:"].includes(candidateUrl.protocol)) continue;
-            const score = relevanceScore(title, description);
-            if (score.matched_concept_groups < 2) {
-              generalWebProvider.skipped.push({ title, reason: "Search result did not match at least two topic concept groups." });
+            const candidateText = `${title} ${description}`;
+            const queryConcepts = new Set(conceptMatches(searchTerm));
+            const candidateConcepts = new Set(conceptMatches(candidateText));
+            const matchedConceptGroups = [...queryConcepts].filter(concept => candidateConcepts.has(concept)).length;
+            const score = relevanceScore(searchTerm, { text: candidateText });
+            if (matchedConceptGroups < 2) {
+              generalWebProvider.skipped.push({
+                title,
+                reason: "Search result matched fewer than two concept groups for the research question.",
+                matched_concept_groups: matchedConceptGroups,
+                relevance_score: score
+              });
               continue;
             }
-            webCandidates.push({ title, url: candidateUrl.toString(), description, score });
+            webCandidates.push({
+              title,
+              url: candidateUrl.toString(),
+              description,
+              score,
+              matched_concept_groups: matchedConceptGroups
+            });
           }
           generalWebProvider.candidates_found = webCandidates.length;
+          webCandidates.sort((a, b) => b.score - a.score || b.matched_concept_groups - a.matched_concept_groups);
           // Fetch only the two strongest leads per autonomous cycle to control
           // execution time and external requests. Page text remains unverified.
           for (const candidate of webCandidates.slice(0, 2)) {
