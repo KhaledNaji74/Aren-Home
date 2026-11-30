@@ -5077,9 +5077,10 @@ async function enqueueAIDevelopmentResearchQuestions(db, reviewId, questions) {
   const activeQuestions = (active.results || []).map(row => String(row.question || ""));
   const history = await db.prepare(`
     SELECT question
-    FROM ai_development_review_questions
+    FROM research
+    WHERE research_kind = 'self_directed'
     ORDER BY id DESC
-    LIMIT 100
+    LIMIT 200
   `).all();
   const historicalQuestions = (history.results || []).map(row => String(row.question || ""));
   const activeCount = await db.prepare(`
