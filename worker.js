@@ -3428,7 +3428,11 @@ async function handleResearchDiscover(db, url) {
     const generalWebProvider = {
       name: "Bing Web Search RSS",
       attempted: false,
-      http_status: null,
+      queries_attempted: [],
+      http_statuses: [],
+      response_content_types: [],
+      response_bytes: 0,
+      rss_items_found: 0,
       candidates_found: 0,
       pages_fetched: 0,
       sources_saved: 0,
@@ -3436,33 +3440,52 @@ async function handleResearchDiscover(db, url) {
       skipped: []
     };
     if (saved.length < 3) {
-      generalWebProvider.attempted = true;
-      try {
-        const webSearchUrl = new URL("https://www.bing.com/search");
-        webSearchUrl.search = new URLSearchParams({
-          format: "rss",
-          q: searchTerm,
-          count: "8"
-        }).toString();
-        const webSearchResponse = await fetch(webSearchUrl.toString(), {
-          headers: {
-            "accept": "application/rss+xml, application/xml, text/xml;q=0.9",
-            "user-agent": "Aren-Home/1.0 (autonomous research discovery)"
-          },
-          signal: AbortSignal.timeout(10000)
-        });
-        generalWebProvider.http_status = webSearchResponse.status;
-        if (!webSearchResponse.ok) {
-          generalWebProvider.error = "General web search provider returned HTTP " + webSearchResponse.status;
-        } else {
+      const bingTerms = uniqueSearchTerms.slice(0, 3);
+      const webCandidateMap = new Map();
+      for (const webSearchTerm of bingTerms) {
+        generalWebProvider.attempted = true;
+        const queryDiagnostic = { search_term: webSearchTerm, http_status: null, rss_items_found: 0 };
+        generalWebProvider.queries_attempted.push(queryDiagnostic);
+        try {
+          const webSearchUrl = new URL("https://www.bing.com/search");
+          webSearchUrl.search = new URLSearchParams({
+            q: webSearchTerm,
+            format: "rss",
+            setlang: "en-US",
+            mkt: "en-US"
+          }).toString();
+          const webSearchResponse = await fetch(webSearchUrl.toString(), {
+            headers: {
+              "accept": "application/rss+xml, application/xml, text/xml;q=0.9",
+              "user-agent": "Mozilla/5.0 (compatible; Aren-Home/1.0; +https://aren-home.khalidassaf74.workers.dev)"
+            },
+            signal: AbortSignal.timeout(10000)
+          });
+          queryDiagnostic.http_status = webSearchResponse.status;
+          generalWebProvider.http_statuses.push(webSearchResponse.status);
+          generalWebProvider.response_content_types.push(webSearchResponse.headers.get("content-type") || "unknown");
+          if (!webSearchResponse.ok) {
+            generalWebProvider.error = "General web search provider returned HTTP " + webSearchResponse.status;
+            continue;
+          }
           const rss = (await webSearchResponse.text()).slice(0, 120000);
-          const items = [...rss.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)].slice(0, 8);
+          generalWebProvider.response_bytes += rss.length;
+          const items = [...rss.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)];
+          queryDiagnostic.rss_items_found = items.length;
+          generalWebProvider.rss_items_found += items.length;
+          if (!items.length) {
+            generalWebProvider.skipped.push({
+              search_term: webSearchTerm,
+              reason: "Bing returned HTTP 200 but the response contained no RSS items.",
+              response_prefix: rss.slice(0, 240)
+            });
+            continue;
+          }
           const decodeXml = value => String(value || "")
             .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
             .replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
             .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, "<")
             .replace(/&gt;/gi, ">").trim();
-          const webCandidates = [];
           for (const match of items) {
             const block = match[1];
             const title = decodeXml((block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1]);
@@ -3473,74 +3496,83 @@ async function handleResearchDiscover(db, url) {
             try { candidateUrl = new URL(link); } catch (_) { continue; }
             if (!["http:", "https:"].includes(candidateUrl.protocol)) continue;
             const candidateText = `${title} ${description}`;
-            const queryConcepts = new Set(conceptMatches(searchTerm));
+            const queryConcepts = new Set(conceptMatches(webSearchTerm));
             const candidateConcepts = new Set(conceptMatches(candidateText));
             const matchedConceptGroups = [...queryConcepts].filter(concept => candidateConcepts.has(concept)).length;
-            const score = relevanceScore(searchTerm, { text: candidateText });
+            const score = relevanceScore(webSearchTerm, { text: candidateText });
             if (matchedConceptGroups < 2) {
               generalWebProvider.skipped.push({
                 title,
+                search_term: webSearchTerm,
                 reason: "Search result matched fewer than two concept groups for the research question.",
                 matched_concept_groups: matchedConceptGroups,
                 relevance_score: score
               });
               continue;
             }
-            webCandidates.push({
-              title,
-              url: candidateUrl.toString(),
-              description,
-              score,
-              matched_concept_groups: matchedConceptGroups
-            });
-          }
-          generalWebProvider.candidates_found = webCandidates.length;
-          webCandidates.sort((a, b) => b.score - a.score || b.matched_concept_groups - a.matched_concept_groups);
-          // Fetch only the two strongest leads per autonomous cycle to control
-          // execution time and external requests. Page text remains unverified.
-          for (const candidate of webCandidates.slice(0, 2)) {
-            const checked = validateResearchTarget(candidate.url);
-            if (!checked.ok) {
-              generalWebProvider.skipped.push({ title: candidate.title, reason: checked.reason });
-              continue;
-            }
-            const existing = await db.prepare(
-              "SELECT id FROM research_sources WHERE research_id = ? AND source_url = ? LIMIT 1"
-            ).bind(researchId, checked.url.toString()).first();
-            if (existing) {
-              generalWebProvider.skipped.push({ title: candidate.title, reason: "Duplicate source already attached.", source_id: existing.id });
-              continue;
-            }
-            const pageResponse = await handleResearchUrl(
-              db,
-              new URL("https://aren-home.workers.dev/research-url?research_id=" +
-                researchId + "&url=" + encodeURIComponent(checked.url.toString()))
-            );
-            const pageResult = await pageResponse.json();
-            if (pageResult?.source_id) {
-              generalWebProvider.pages_fetched++;
-              generalWebProvider.sources_saved++;
-              saved.push({
-                source_id: pageResult.source_id,
-                title: candidate.title,
-                source_url: checked.url.toString(),
-                provider: "Bing Web Search RSS",
-                discovery_query: searchTerm,
-                source_status: "unverified",
-                relevance_score: candidate.score,
-                characters_saved: pageResult.characters_saved || 0
-              });
-            } else {
-              generalWebProvider.skipped.push({
-                title: candidate.title,
-                reason: pageResult?.reason || pageResult?.status || "Page could not be fetched.",
-                http_status: pageResult?.http_status || null
+            const key = candidateUrl.toString();
+            const previous = webCandidateMap.get(key);
+            if (!previous || score > previous.score) {
+              webCandidateMap.set(key, {
+                title,
+                url: key,
+                description,
+                score,
+                matched_concept_groups: matchedConceptGroups,
+                discovery_query: webSearchTerm
               });
             }
           }
+        } catch (error) {
+          generalWebProvider.error = String(error?.message || error);
+          generalWebProvider.skipped.push({
+            search_term: webSearchTerm,
+            reason: "Bing search request failed: " + String(error?.message || error)
+          });
         }
-      } catch (error) {
-        generalWebProvider.error = String(error?.message || error);
+      }
+      const webCandidates = [...webCandidateMap.values()];
+      generalWebProvider.candidates_found = webCandidates.length;
+      webCandidates.sort((a, b) => b.score - a.score || b.matched_concept_groups - a.matched_concept_groups);
+      for (const candidate of webCandidates.slice(0, 2)) {
+        const checked = validateResearchTarget(candidate.url);
+        if (!checked.ok) {
+          generalWebProvider.skipped.push({ title: candidate.title, reason: checked.reason });
+          continue;
+        }
+        const existing = await db.prepare(
+          "SELECT id FROM research_sources WHERE research_id = ? AND source_url = ? LIMIT 1"
+        ).bind(researchId, checked.url.toString()).first();
+        if (existing) {
+          generalWebProvider.skipped.push({ title: candidate.title, reason: "Duplicate source already attached.", source_id: existing.id });
+          continue;
+        }
+        const pageResponse = await handleResearchUrl(
+          db,
+          new URL("https://aren-home.workers.dev/research-url?research_id=" +
+            researchId + "&url=" + encodeURIComponent(checked.url.toString()))
+        );
+        const pageResult = await pageResponse.json();
+        if (pageResult?.source_id) {
+          generalWebProvider.pages_fetched++;
+          generalWebProvider.sources_saved++;
+          saved.push({
+            source_id: pageResult.source_id,
+            title: candidate.title,
+            source_url: checked.url.toString(),
+            provider: "Bing Web Search RSS",
+            discovery_query: candidate.discovery_query,
+            source_status: "unverified",
+            relevance_score: candidate.score,
+            characters_saved: pageResult.characters_saved || 0
+          });
+        } else {
+          generalWebProvider.skipped.push({
+            title: candidate.title,
+            reason: pageResult?.reason || pageResult?.status || "Page could not be fetched.",
+            http_status: pageResult?.http_status || null
+          });
+        }
       }
     }
 
