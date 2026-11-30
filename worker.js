@@ -3470,7 +3470,7 @@ async function handleResearchDiscover(db, url) {
           }
           const rss = (await webSearchResponse.text()).slice(0, 120000);
           generalWebProvider.response_bytes += rss.length;
-          const items = [...rss.matchAll(/<item\\b[^>]*>([\\s\\S]*?)<\\/item>/gi)];
+          const items = [...rss.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)];
           queryDiagnostic.rss_items_found = items.length;
           generalWebProvider.rss_items_found += items.length;
           if (!items.length) {
@@ -3482,15 +3482,15 @@ async function handleResearchDiscover(db, url) {
             continue;
           }
           const decodeXml = value => String(value || "")
-            .replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g, "$1")
+            .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
             .replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
             .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, "<")
             .replace(/&gt;/gi, ">").trim();
           for (const match of items) {
             const block = match[1];
-            const title = decodeXml((block.match(/<title>([\\s\\S]*?)<\\/title>/i) || [])[1]);
-            const link = decodeXml((block.match(/<link>([\\s\\S]*?)<\\/link>/i) || [])[1]);
-            const description = decodeXml((block.match(/<description>([\\s\\S]*?)<\\/description>/i) || [])[1]);
+            const title = decodeXml((block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1]);
+            const link = decodeXml((block.match(/<link>([\s\S]*?)<\/link>/i) || [])[1]);
+            const description = decodeXml((block.match(/<description>([\s\S]*?)<\/description>/i) || [])[1]);
             if (!title || !link) continue;
             let candidateUrl;
             try { candidateUrl = new URL(link); } catch (_) { continue; }
