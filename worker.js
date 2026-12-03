@@ -2289,7 +2289,7 @@ async function handleSelfDirectedResearch(db) {
   });
 }
 
-async function handleAutonomousBrowsingCycle(db, env) {
+async function handleAutonomousBrowsingCycle(db, env, currentRunId) {
   const startedAt = new Date().toISOString();
 
   // Keep this research heartbeat independent from the heavier hourly
@@ -2299,10 +2299,11 @@ async function handleAutonomousBrowsingCycle(db, env) {
     FROM autonomous_cycle_runs
     WHERE trigger = 'cron:*/15 * * * *'
       AND status = 'running'
+      AND id <> ?
       AND started_at >= datetime('now', '-30 minutes')
     ORDER BY id DESC
     LIMIT 1
-  `).first();
+  `).bind(currentRunId).first();
 
   if (active) {
     return {
@@ -6679,7 +6680,7 @@ export default {
 
       try {
         if (isBrowsingHeartbeat) {
-          const browsingResult = await handleAutonomousBrowsingCycle(db, env);
+          const browsingResult = await handleAutonomousBrowsingCycle(db, env, runId);
           await db.prepare(`
             UPDATE autonomous_cycle_runs
             SET status = ?,
