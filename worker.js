@@ -3042,18 +3042,47 @@ async function handleResearchUrl(db, url) {
 
   const checked = validateResearchTarget(rawTarget);
   if (!checked.ok) return json({ status: "Research source rejected.", reason: checked.reason }, 400);
-  const target = checked.url;
+  let target = checked.url;
 
   try {
-    const response = await fetch(target.toString(), {
-      method: "GET",
-      redirect: "manual",
-      headers: { "accept": "text/html,text/plain,application/json,application/xml,text/xml;q=0.9" },
-      signal: AbortSignal.timeout(10000)
-    });
-    if (response.status >= 300 && response.status < 400) {
-      return json({ status: "Research source not followed.", reason: "Submit the final public URL directly.", http_status: response.status }, 400);
+    // Follow a small number of public redirects, validating every destination.
+    // This supports ordinary publisher links without allowing redirects to private hosts.
+    let response = null;
+    let redirectsFollowed = 0;
+    while (true) {
+      response = await fetch(target.toString(), {
+        method: "GET",
+        redirect: "manual",
+        headers: { "accept": "text/html,text/plain,application/json,application/xml,text/xml;q=0.9" },
+        signal: AbortSignal.timeout(10000)
+      });
+
+      if (response.status < 300 || response.status >= 400) break;
+      const location = response.headers.get("location");
+      if (!location) {
+        return json({ status: "Research source failed.", reason: "Redirect response did not include a Location header.", http_status: response.status }, 502);
+      }
+      if (redirectsFollowed >= 4) {
+        return json({ status: "Research source rejected.", reason: "The source exceeded the four-redirect limit.", http_status: response.status }, 400);
+      }
+
+      let nextTarget;
+      try { nextTarget = new URL(location, target); }
+      catch (_) {
+        return json({ status: "Research source rejected.", reason: "The redirect destination was not a valid URL." }, 400);
+      }
+      const nextChecked = validateResearchTarget(nextTarget.toString());
+      if (!nextChecked.ok) {
+        return json({ status: "Research source rejected.", reason: "Redirect destination rejected: " + nextChecked.reason }, 400);
+      }
+      if (target.protocol === "https:" && nextChecked.url.protocol !== "https:") {
+        return json({ status: "Research source rejected.", reason: "HTTPS sources may not redirect to an insecure HTTP destination." }, 400);
+      }
+      try { await response.body?.cancel(); } catch (_) {}
+      target = nextChecked.url;
+      redirectsFollowed++;
     }
+
     if (!response.ok) return json({ status: "Research source failed.", http_status: response.status }, 502);
 
     const contentType = response.headers.get("content-type") || "";
@@ -3500,12 +3529,18 @@ async function handleResearchDiscover(db, url) {
             const candidateConcepts = new Set(conceptMatches(candidateText));
             const matchedConceptGroups = [...queryConcepts].filter(concept => candidateConcepts.has(concept)).length;
             const score = relevanceScore(webSearchTerm, { text: candidateText });
-            if (matchedConceptGroups < 2) {
+            // Short, focused searches may contain only one concept group. Requiring
+            // two in that case rejects every result, even when its title/snippet fits.
+            const minimumConceptGroups = queryConcepts.size >= 2 ? 2 : 1;
+            if (matchedConceptGroups < minimumConceptGroups || score < 0.08) {
               generalWebProvider.skipped.push({
                 title,
                 search_term: webSearchTerm,
-                reason: "Search result matched fewer than two concept groups for the research question.",
+                reason: matchedConceptGroups < minimumConceptGroups
+                  ? "Search result did not match enough concept groups for the research question."
+                  : "Search result had insufficient lexical and concept overlap.",
                 matched_concept_groups: matchedConceptGroups,
+                minimum_concept_groups: minimumConceptGroups,
                 relevance_score: score
               });
               continue;
@@ -3893,7 +3928,7 @@ async function handleResearchDiscover(db, url) {
       search_term: searchTerm,
       search_topic: researchTopic,
       search_variants: uniqueSearchTerms,
-      provider: "OpenAlex and Europe PMC academic indexes; Wikipedia search used only for discovery leads",
+      provider: "Bing Web Search RSS for general web discovery, OpenAlex and Europe PMC for academic discovery; Wikipedia search used only for discovery leads",
       candidates_found: candidates.length,
       wikipedia_leads_only: candidates.length,
       general_web_provider: generalWebProvider,
