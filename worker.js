@@ -3806,6 +3806,7 @@ async function handleResearchDiscover(db, url) {
       name: "Crossref",
       attempted: false,
       http_status: null,
+      queries_attempted: [],
       candidates_found: 0,
       sources_saved: 0,
       errors: []
@@ -3814,8 +3815,9 @@ async function handleResearchDiscover(db, url) {
       crossrefProvider.attempted = true;
       try {
         const crossrefUrl = new URL("https://api.crossref.org/works");
+        const crossrefQuery = uniqueSearchTerms.slice(0, 2).join(" ");
         crossrefUrl.search = new URLSearchParams({
-          "query.bibliographic": uniqueSearchTerms.slice(0, 2).join(" "),
+          "query.bibliographic": crossrefQuery,
           rows: "12",
           select: "DOI,title,author,published,abstract,URL,type,container-title"
         }).toString();
@@ -3827,6 +3829,7 @@ async function handleResearchDiscover(db, url) {
           signal: AbortSignal.timeout(10000)
         });
         crossrefProvider.http_status = response.status;
+        crossrefProvider.queries_attempted.push({ query: crossrefQuery, http_status: response.status });
         if (!response.ok) {
           crossrefProvider.errors.push("Crossref returned HTTP " + response.status);
         } else {
@@ -5879,6 +5882,8 @@ async function handleAutonomousStatus(db) {
     const providers = [
       detail.general_web_provider,
       detail.fallback_web_provider,
+      detail.crossref_provider,
+      detail.semantic_scholar_provider,
       detail.alternative_provider,
       detail.tertiary_provider
     ].filter(Boolean).map(provider => ({
@@ -5912,6 +5917,7 @@ async function handleAutonomousStatus(db) {
       rejectionReasons[reason] = (rejectionReasons[reason] || 0) + 1;
     }
     return {
+      strategy_version: detail.strategy_version || null,
       search_topic: detail.search_topic || null,
       search_variants_count: Array.isArray(detail.search_variants) ? detail.search_variants.length : 0,
       wikipedia_leads: Number(detail.wikipedia_leads_only || 0),
