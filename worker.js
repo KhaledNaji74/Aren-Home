@@ -5590,6 +5590,14 @@ async function handleAutonomousStatus(db) {
     LIMIT 10
   `).all();
 
+  const browsingRuns = await db.prepare(`
+    SELECT id, trigger, status, started_at, completed_at, error, result
+    FROM autonomous_cycle_runs
+    WHERE trigger = 'cron:*/15 * * * *'
+    ORDER BY id DESC
+    LIMIT 10
+  `).all();
+
   const failedTasksResult = await db.prepare(`
     SELECT id, cycle_id, type, target_memory_id, related_memory_id,
            task, result, created, completed
@@ -5676,6 +5684,7 @@ async function handleAutonomousStatus(db) {
     }
     const providers = [
       detail.general_web_provider,
+      detail.fallback_web_provider,
       detail.alternative_provider,
       detail.tertiary_provider
     ].filter(Boolean).map(provider => ({
@@ -5690,7 +5699,17 @@ async function handleAutonomousStatus(db) {
       candidates_found: Number(provider.candidates_found || 0),
       pages_fetched: Number(provider.pages_fetched || 0),
       sources_saved: Number(provider.sources_saved || 0),
-      error: provider.error || null
+      errors: [
+        provider.error,
+        ...(Array.isArray(provider.errors) ? provider.errors : [])
+      ].filter(Boolean).slice(0, 5),
+      skipped_pages: (Array.isArray(provider.skipped) ? provider.skipped : [])
+        .slice(0, 5)
+        .map(item => ({
+          title: item.title || null,
+          reason: String(item.reason || "Page was not saved.").slice(0, 180),
+          http_status: item.http_status || null
+        }))
     }));
     const skipped = Array.isArray(detail.skipped) ? detail.skipped : [];
     const rejectionReasons = {};
@@ -5730,6 +5749,7 @@ async function handleAutonomousStatus(db) {
     latest_cycle_research_discovery: latestCycleDiscovery,
     recent_research_discovery_runs: recentDiscoveryRuns,
     recent_runs: recentRuns,
+    recent_browsing_runs: browsingRuns.results || [],
     latest_task_status_counts: taskSummary.results || [],
     recent_failed_tasks: failedTasks,
     note: "Execution health and research discovery are reported separately. Collected sources remain unverified; preliminary assessment claims remain pending verification and never change lesson evidence or principles automatically."
