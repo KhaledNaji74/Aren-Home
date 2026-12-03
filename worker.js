@@ -6544,7 +6544,7 @@ async function handleTalk(request, env, db) {
       },
       conversation_saved: true,
       conversation_saved_to_memory: false,
-      web_research: { attempted: Boolean(webResearch.attempted), query: webResearch.query || null, research_id: webResearch.research_id || null, source_count: Number(webResearch.source_count || 0), reason: webResearch.reason || null, sources: (webResearch.sources || []).map(source => ({ title: source.title, url: source.url, host: source.host, status: source.status })) },
+      web_research: { attempted: Boolean(webResearch.attempted), query: webResearch.query || null, research_id: webResearch.research_id || null, source_count: Number(webResearch.source_count || 0), reason: webResearch.reason || null, providers: (webResearch.providers || []).map(provider => ({ name: provider.name, attempted: Boolean(provider.attempted), http_status: provider.http_status ?? null, results_found: Number(provider.results_found || 0), error: provider.error || null })), sources: (webResearch.sources || []).map(source => ({ title: source.title, url: source.url, host: source.host, status: source.status, search_provider: source.search_provider || null })) },
       message_id: userMessageId
     });
   } catch (error) {
@@ -6573,6 +6573,11 @@ function talkPage() {
   button { padding: 11px 18px; border: 0; border-radius: 8px; cursor: pointer; font: inherit; margin-top: 8px; }
   button:disabled { opacity: .5; cursor: wait; }
   #status { min-height: 22px; }
+  #research-diagnostics { border: 1px solid #8886; border-radius: 10px; padding: 12px 14px; margin: 12px 0 20px; font-size: 14px; }
+  #research-diagnostics h2 { font-size: 16px; margin: 0 0 8px; }
+  #research-diagnostics ul { padding-left: 20px; }
+  #research-diagnostics li { margin: 6px 0; overflow-wrap: anywhere; }
+  #research-diagnostics .muted { color: #777; }
   a { color: inherit; }
 </style>
 </head>
@@ -6584,12 +6589,15 @@ function talkPage() {
   <textarea id="message" maxlength="3000" placeholder="Write your message to Aren..."></textarea>
   <div><button id="send">Send to Aren</button></div>
   <p class="muted" id="status">Loading your saved conversation...</p>
+  <section id="research-diagnostics" aria-live="polite" hidden><h2>Web research diagnostics</h2><div id="research-details"></div></section>
 <script>
 (function () {
   const chat = document.getElementById("chat");
   const input = document.getElementById("message");
   const send = document.getElementById("send");
   const status = document.getElementById("status");
+  const researchPanel = document.getElementById("research-diagnostics");
+  const researchDetails = document.getElementById("research-details");
   const storageKey = "aren_talk_session_v1";
   let sessionId = localStorage.getItem(storageKey);
 
@@ -6613,6 +6621,72 @@ function talkPage() {
     node.appendChild(label);
     node.appendChild(body);
     chat.appendChild(node);
+  }
+
+  function showResearchDiagnostics(research) {
+    researchDetails.replaceChildren();
+    researchPanel.hidden = false;
+    const summary = document.createElement("p");
+    summary.textContent = research?.attempted
+      ? "Live search attempted. Retrieved pages: " + Number(research.source_count || 0) + "."
+      : "No live search was performed for this message.";
+    researchDetails.appendChild(summary);
+
+    if (research?.query) {
+      const query = document.createElement("p");
+      query.textContent = "Search query: " + research.query;
+      researchDetails.appendChild(query);
+    }
+    if (research?.reason) {
+      const reason = document.createElement("p");
+      reason.className = "muted";
+      reason.textContent = research.reason;
+      researchDetails.appendChild(reason);
+    }
+
+    if (Array.isArray(research?.providers) && research.providers.length) {
+      const heading = document.createElement("strong");
+      heading.textContent = "Search providers";
+      researchDetails.appendChild(heading);
+      const providerList = document.createElement("ul");
+      research.providers.forEach(provider => {
+        const item = document.createElement("li");
+        const statusText = provider.error
+          ? "Error: " + provider.error
+          : "HTTP " + (provider.http_status ?? "unknown") + "; results found: " + Number(provider.results_found || 0);
+        item.textContent = provider.name + " — " + statusText;
+        providerList.appendChild(item);
+      });
+      researchDetails.appendChild(providerList);
+    }
+
+    if (Array.isArray(research?.sources) && research.sources.length) {
+      const heading = document.createElement("strong");
+      heading.textContent = "Retrieved source pages";
+      researchDetails.appendChild(heading);
+      const sourceList = document.createElement("ul");
+      research.sources.forEach(source => {
+        const item = document.createElement("li");
+        const link = document.createElement("a");
+        try {
+          const parsed = new URL(source.url);
+          if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error("Unsupported URL");
+          link.href = parsed.toString();
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = source.title || source.host || parsed.hostname;
+          item.appendChild(link);
+        } catch (_) {
+          item.textContent = source.title || "Source URL unavailable";
+        }
+        const detail = document.createElement("span");
+        detail.className = "muted";
+        detail.textContent = " — " + (source.host || "unknown host") + "; retrieval status: " + (source.status || "unknown") + (source.search_provider ? "; via " + source.search_provider : "");
+        item.appendChild(detail);
+        sourceList.appendChild(item);
+      });
+      researchDetails.appendChild(sourceList);
+    }
   }
 
   async function loadHistory() {
@@ -6651,6 +6725,7 @@ function talkPage() {
       catch (_) { throw new Error("The server returned a non-JSON response: " + raw.slice(0, 180)); }
       if (!response.ok || !data.reply) throw new Error(data.error || "Request failed.");
       addMessage("assistant", data.reply);
+      showResearchDiagnostics(data.web_research || {});
       status.textContent = "Saved to Aren's conversation archive. Reply generated using " + data.model + ".";
     } catch (error) {
       status.textContent = "Message was not completed: " + error.message + ". Your message may be saved; reload to check before resending.";
