@@ -3292,6 +3292,8 @@ async function handleResearchDiscover(db, url) {
   const quoted = question.match(/"([^"]{3,300})"/);
   const searchTerm = (quoted ? quoted[1] : question)
     .replace(/^(what reliable evidence supports or challenges this untested lesson:|what reliable evidence supports or challenges this lesson:|compare the supporting and challenging reviewed experiences for this lesson:)/i, "")
+    .replace(/^[\s,;:.-]+/, "")
+    .replace(/[\s,;:.-]+$/, "")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 180);
@@ -3797,6 +3799,196 @@ async function handleResearchDiscover(db, url) {
       }
     }
 
+
+    // Crossref adds broad scholarly metadata coverage outside biomedical indexes.
+    // Its public API is queried once per cycle to respect the public-pool limit.
+    const crossrefProvider = {
+      name: "Crossref",
+      attempted: false,
+      http_status: null,
+      queries_attempted: [],
+      candidates_found: 0,
+      sources_saved: 0,
+      errors: []
+    };
+    if (saved.length < 3) {
+      crossrefProvider.attempted = true;
+      try {
+        const crossrefUrl = new URL("https://api.crossref.org/works");
+        const crossrefQuery = uniqueSearchTerms.slice(0, 2).join(" ");
+        crossrefUrl.search = new URLSearchParams({
+          "query.bibliographic": crossrefQuery,
+          rows: "12",
+          select: "DOI,title,author,published,abstract,URL,type,container-title"
+        }).toString();
+        const response = await fetch(crossrefUrl.toString(), {
+          headers: {
+            "accept": "application/json",
+            "user-agent": "Aren-Home/1.0 (autonomous scholarly discovery)"
+          },
+          signal: AbortSignal.timeout(10000)
+        });
+        crossrefProvider.http_status = response.status;
+        crossrefProvider.queries_attempted.push({ query: crossrefQuery, http_status: response.status });
+        if (!response.ok) {
+          crossrefProvider.errors.push("Crossref returned HTTP " + response.status);
+        } else {
+          const data = await response.json();
+          const works = Array.isArray(data?.message?.items) ? data.message.items : [];
+          crossrefProvider.candidates_found = works.length;
+          for (const work of works) {
+            if (saved.length >= 3) break;
+            const title = String(Array.isArray(work?.title) ? work.title[0] : work?.title || "").trim();
+            const abstract = String(work?.abstract || "")
+              .replace(/<[^>]*>/g, " ")
+              .replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
+              .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, "<")
+              .replace(/&gt;/gi, ">").replace(/\s+/g, " ").trim();
+            if (!title || abstract.length < 120) continue;
+            const score = relevanceScore(title, abstract);
+            const academicGate = academicRelevanceGate(score);
+            score.academic_gate = academicGate;
+            if (!academicGate.passed) {
+              skipped.push({
+                title, provider: "Crossref",
+                reason: "Rejected: Crossref title and abstract did not satisfy the topic-specific academic relevance gate.",
+                relevance_score: score
+              });
+              continue;
+            }
+            const doi = String(work?.DOI || "").trim();
+            const sourceUrl = doi ? "https://doi.org/" + doi : String(work?.URL || "").trim();
+            if (!/^https:\/\//i.test(sourceUrl)) continue;
+            const existing = await findExistingResearchSource(db, sourceUrl, doi);
+            if (existing) {
+              skipped.push({ title, provider: "Crossref", reason: "Duplicate scholarly record already exists.", existing_source_id: existing.id });
+              continue;
+            }
+            const authors = (Array.isArray(work?.author) ? work.author : []).slice(0, 5)
+              .map(a => [a?.given, a?.family].filter(Boolean).join(" ")).filter(Boolean);
+            const dateParts = work?.published?.["date-parts"]?.[0] || [];
+            const year = dateParts[0] || null;
+            const content = [
+              "Title: " + title,
+              year ? "Publication year: " + year : "",
+              authors.length ? "Authors: " + authors.join("; ") : "",
+              doi ? "DOI: " + doi : "",
+              "Discovery query: " + uniqueSearchTerms.slice(0, 2).join(" | "),
+              "Abstract: " + abstract
+            ].filter(Boolean).join("\n").slice(0, 20000);
+            const host = new URL(sourceUrl).hostname.toLowerCase();
+            const inserted = await db.prepare(
+              "INSERT INTO research_sources (research_id, source_url, source_host, content_type, content, status) VALUES (?, ?, ?, 'application/json', ?, 'unverified')"
+            ).bind(researchId, sourceUrl, host, content).run();
+            saved.push({
+              source_id: inserted.meta?.last_row_id || null, title, source_url: sourceUrl,
+              doi: doi || null, publication_year: year, provider: "Crossref",
+              source_status: "unverified", relevance_score: score, characters_saved: content.length
+            });
+            crossrefProvider.sources_saved++;
+          }
+        }
+      } catch (error) {
+        crossrefProvider.errors.push(String(error?.message || error).slice(0, 300));
+      }
+    }
+
+    // Semantic Scholar supplies abstracts and field coverage across disciplines,
+    // including philosophy, psychology, business, and computer science.
+    const semanticScholarProvider = {
+      name: "Semantic Scholar",
+      attempted: false,
+      queries_attempted: [],
+      candidates_found: 0,
+      sources_saved: 0,
+      errors: []
+    };
+    if (saved.length < 3) {
+      const papers = new Map();
+      for (const term of uniqueSearchTerms.slice(0, 2)) {
+        if (saved.length >= 3) break;
+        semanticScholarProvider.attempted = true;
+        try {
+          const searchUrl = new URL("https://api.semanticscholar.org/graph/v1/paper/search");
+          searchUrl.search = new URLSearchParams({
+            query: term.replace(/-/g, " "),
+            limit: "10",
+            fields: "title,abstract,url,year,authors,externalIds,fieldsOfStudy"
+          }).toString();
+          const response = await fetch(searchUrl.toString(), {
+            headers: {
+              "accept": "application/json",
+              "user-agent": "Aren-Home/1.0 (autonomous scholarly discovery)"
+            },
+            signal: AbortSignal.timeout(10000)
+          });
+          semanticScholarProvider.queries_attempted.push({ query: term, http_status: response.status });
+          if (!response.ok) {
+            semanticScholarProvider.errors.push("HTTP " + response.status + " for query: " + term);
+            continue;
+          }
+          const data = await response.json();
+          for (const paper of (Array.isArray(data?.data) ? data.data : [])) {
+            const key = String(paper?.paperId || paper?.externalIds?.DOI || paper?.title || "");
+            if (key && !papers.has(key)) papers.set(key, { paper, discovery_query: term });
+          }
+        } catch (error) {
+          semanticScholarProvider.errors.push(String(error?.message || error).slice(0, 300));
+        }
+      }
+      semanticScholarProvider.candidates_found = papers.size;
+      for (const candidate of papers.values()) {
+        if (saved.length >= 3) break;
+        const paper = candidate.paper;
+        const title = String(paper?.title || "").trim();
+        const abstract = String(paper?.abstract || "").replace(/\s+/g, " ").trim();
+        if (!title || abstract.length < 120) continue;
+        const score = relevanceScore(title, abstract);
+        const academicGate = academicRelevanceGate(score);
+        score.academic_gate = academicGate;
+        if (!academicGate.passed) {
+          skipped.push({
+            title, provider: "Semantic Scholar",
+            reason: "Rejected: paper title and abstract did not satisfy the topic-specific academic relevance gate.",
+            relevance_score: score
+          });
+          continue;
+        }
+        const doi = String(paper?.externalIds?.DOI || "").trim();
+        const sourceUrl = doi
+          ? "https://doi.org/" + doi
+          : String(paper?.url || ("https://www.semanticscholar.org/paper/" + String(paper?.paperId || ""))).trim();
+        if (!/^https:\/\//i.test(sourceUrl)) continue;
+        const existing = await findExistingResearchSource(db, sourceUrl, doi);
+        if (existing) {
+          skipped.push({ title, provider: "Semantic Scholar", reason: "Duplicate scholarly record already exists.", existing_source_id: existing.id });
+          continue;
+        }
+        const authors = (Array.isArray(paper?.authors) ? paper.authors : []).slice(0, 5)
+          .map(a => a?.name).filter(Boolean);
+        const content = [
+          "Title: " + title,
+          paper?.year ? "Publication year: " + paper.year : "",
+          authors.length ? "Authors: " + authors.join("; ") : "",
+          doi ? "DOI: " + doi : "",
+          "Fields of study: " + (Array.isArray(paper?.fieldsOfStudy) ? paper.fieldsOfStudy.join("; ") : "not supplied"),
+          "Discovery query: " + candidate.discovery_query,
+          "Abstract: " + abstract
+        ].filter(Boolean).join("\n").slice(0, 20000);
+        const host = new URL(sourceUrl).hostname.toLowerCase();
+        const inserted = await db.prepare(
+          "INSERT INTO research_sources (research_id, source_url, source_host, content_type, content, status) VALUES (?, ?, ?, 'application/json', ?, 'unverified')"
+        ).bind(researchId, sourceUrl, host, content).run();
+        saved.push({
+          source_id: inserted.meta?.last_row_id || null, title, source_url: sourceUrl,
+          doi: doi || null, publication_year: paper?.year || null, provider: "Semantic Scholar",
+          discovery_query: candidate.discovery_query, source_status: "unverified",
+          relevance_score: score, characters_saved: content.length
+        });
+        semanticScholarProvider.sources_saved++;
+      }
+    }
+
     // Search OpenAlex across several targeted terms instead of relying on one query.
     // OpenAlex is multidisciplinary; every candidate must still pass the strict
     // title-and-abstract relevance gate before it can be saved.
@@ -4114,8 +4306,11 @@ async function handleResearchDiscover(db, url) {
       search_term: searchTerm,
       search_topic: researchTopic,
       search_variants: uniqueSearchTerms,
-      provider: "Bing Web Search RSS for general web discovery, OpenAlex and Europe PMC for academic discovery; Wikipedia search used only for discovery leads",
+      strategy_version: "aren-multidisciplinary-v1",
+      provider: "Bing and Google News for web discovery; Crossref, Semantic Scholar, OpenAlex and Europe PMC for scholarly discovery; Wikipedia search used only for discovery leads",
       candidates_found: candidates.length,
+      crossref_provider: crossrefProvider,
+      semantic_scholar_provider: semanticScholarProvider,
       wikipedia_leads_only: candidates.length,
       general_web_provider: generalWebProvider,
       fallback_web_provider: googleNewsProvider,
@@ -4136,14 +4331,14 @@ async function handleResearchDiscover(db, url) {
 }
 
 async function handleAutonomousResearchDiscovery(db) {
-  // Retry discovery for incomplete research, including questions that already
-  // have weak or insufficient sources. Each question gets at most three
-  // autonomous attempts and six collected sources; source text stays unverified.
+  // Retry incomplete research under the current strategy version. A material
+  // provider/strategy upgrade grants existing questions a fresh attempt budget;
+  // previous discovery history is retained and remains auditable. Sources stay unverified.
   const pending = await db.prepare(`
     SELECT
       r.id,
       COUNT(DISTINCT s.id) AS source_count,
-      COUNT(DISTINCT d.id) AS attempt_count
+      COUNT(DISTINCT CASE WHEN d.details LIKE '%"strategy_version":"aren-multidisciplinary-v1"%' THEN d.id END) AS attempt_count
     FROM research r
     LEFT JOIN research_sources s ON s.research_id = r.id
     LEFT JOIN research_discovery_runs d ON d.research_id = r.id
@@ -4151,7 +4346,7 @@ async function handleAutonomousResearchDiscovery(db) {
       AND r.status IN ('planned', 'new', 'source_collected')
     GROUP BY r.id
     HAVING COUNT(DISTINCT s.id) < 6
-       AND COUNT(DISTINCT d.id) < 3
+       AND COUNT(DISTINCT CASE WHEN d.details LIKE '%"strategy_version":"aren-multidisciplinary-v1"%' THEN d.id END) < 3
     -- Give newly queued questions a prompt first attempt instead of
     -- draining months of stale, zero-source records in oldest-first order.
     ORDER BY COUNT(DISTINCT d.id) ASC, r.id DESC
@@ -4163,6 +4358,7 @@ async function handleAutonomousResearchDiscovery(db) {
       status: "No self-directed research question needs discovery or remains within its retry limits.",
       sources_saved: 0,
       retry_limit_per_question: 3,
+      strategy_version: "aren-multidisciplinary-v1",
       source_limit_per_question: 6
     };
   }
@@ -4200,6 +4396,7 @@ async function handleAutonomousResearchDiscovery(db) {
       research_id: researchId,
       attempt_number: attemptNumber,
       retry_limit_per_question: 3,
+      strategy_version: "aren-multidisciplinary-v1",
       sources_before: sourcesBefore,
       sources_after: sourcesAfter,
       triggered_by: "scheduled_autonomous_cycle",
@@ -5685,6 +5882,8 @@ async function handleAutonomousStatus(db) {
     const providers = [
       detail.general_web_provider,
       detail.fallback_web_provider,
+      detail.crossref_provider,
+      detail.semantic_scholar_provider,
       detail.alternative_provider,
       detail.tertiary_provider
     ].filter(Boolean).map(provider => ({
@@ -5718,6 +5917,7 @@ async function handleAutonomousStatus(db) {
       rejectionReasons[reason] = (rejectionReasons[reason] || 0) + 1;
     }
     return {
+      strategy_version: detail.strategy_version || null,
       search_topic: detail.search_topic || null,
       search_variants_count: Array.isArray(detail.search_variants) ? detail.search_variants.length : 0,
       wikipedia_leads: Number(detail.wikipedia_leads_only || 0),
