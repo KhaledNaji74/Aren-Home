@@ -4034,7 +4034,9 @@ async function handleAutonomousResearchDiscovery(db) {
     GROUP BY r.id
     HAVING COUNT(DISTINCT s.id) < 6
        AND COUNT(DISTINCT d.id) < 3
-    ORDER BY COUNT(DISTINCT s.id) ASC, r.id ASC
+    -- Give newly queued questions a prompt first attempt instead of
+    -- draining months of stale, zero-source records in oldest-first order.
+    ORDER BY COUNT(DISTINCT d.id) ASC, r.id DESC
     LIMIT 1
   `).first();
 
@@ -5202,7 +5204,18 @@ async function enqueueAIDevelopmentResearchQuestions(db, reviewId, questions) {
   let skipped = 0;
 
   for (const raw of questions.slice(0, 5)) {
-    const question = cleanText(raw).slice(0, 700);
+    // Model output sometimes begins with a stray comma or separator.
+    // Normalize the question before storing it so malformed prompts do not
+    // leak into the persistent research queue.
+    let question = cleanText(raw)
+      .replace(/^[\\s,;:|]+/, "")
+      .replace(/\\s+/g, " ")
+      .trim()
+      .slice(0, 700);
+    if (question) {
+      question = question.charAt(0).toUpperCase() + question.slice(1);
+      if (!/[?]$/.test(question)) question += "?";
+    }
     if (question.length < 20 || capacity <= 0) {
       skipped++;
       items.push({ question, status: "skipped", reason: capacity <= 0 ? "Autonomous research queue is at its safe capacity." : "Question is too short to be actionable." });
@@ -5390,7 +5403,8 @@ async function handleAIDevelopmentReview(db, env) {
     const cleanList = values => values
       .filter(value => typeof value === "string")
       .slice(0, 5)
-      .map(value => value.slice(0, 700));
+      .map(value => value.replace(/^[\\s,;:|]+/, "").replace(/\\s+/g, " ").trim().slice(0, 700))
+      .filter(value => value.length >= 20);
 
     const result = {
       summary: parsed.summary.slice(0, 1500),
