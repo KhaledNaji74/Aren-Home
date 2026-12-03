@@ -6336,28 +6336,66 @@ async function handleOnDemandTalkResearch(db, env, message) {
   ).bind("On-demand conversation research: " + query).run();
   const researchId = Number(inserted.meta?.last_row_id || 0);
   const sources = [];
+  const retrieval_attempts = [];
 
   for (const candidate of candidates.slice(0, 2)) {
+    const attempt = {
+      title: candidate.title,
+      url: candidate.url,
+      host: (() => { try { return new URL(candidate.url).hostname; } catch (_) { return null; } })(),
+      search_provider: candidate.provider,
+      attempted: true,
+      http_status: null,
+      retrieval_status: "failed",
+      reason: null
+    };
     try {
       const savedResponse = await handleResearchUrl(
         db,
         new URL("https://aren-home.workers.dev/research-url?research_id=" + researchId + "&url=" + encodeURIComponent(candidate.url))
       );
+      attempt.http_status = savedResponse.status;
       const saved = await savedResponse.json();
-      if (!saved?.source_id) continue;
+      attempt.reason = saved?.reason || saved?.error || saved?.status || null;
+      if (!saved?.source_id) {
+        if (saved?.source_status === "unverified" && saved?.duplicate) {
+          const duplicateRow = await db.prepare("SELECT source_host, content, status FROM research_sources WHERE id = ?").bind(saved.source_id).first();
+          if (duplicateRow) {
+            attempt.retrieval_status = "retrieved_existing";
+            attempt.reason = "The source was already attached to this research question.";
+            sources.push({
+              title: candidate.title, url: candidate.url, host: duplicateRow.source_host, status: duplicateRow.status,
+              search_provider: candidate.provider, search_snippet: candidate.description,
+              retrieved_text: String(duplicateRow.content || "").slice(0, 5500)
+            });
+          }
+        }
+        retrieval_attempts.push(attempt);
+        continue;
+      }
       const row = await db.prepare("SELECT source_host, content, status FROM research_sources WHERE id = ?").bind(saved.source_id).first();
-      if (!row) continue;
+      if (!row) {
+        attempt.reason = "The page fetch returned a source ID, but the saved source record could not be read.";
+        retrieval_attempts.push(attempt);
+        continue;
+      }
+      attempt.retrieval_status = "retrieved";
+      attempt.reason = "Page text saved for review; source remains unverified.";
       sources.push({
         title: candidate.title, url: candidate.url, host: row.source_host, status: row.status,
         search_provider: candidate.provider, search_snippet: candidate.description,
         retrieved_text: String(row.content || "").slice(0, 5500)
       });
-    } catch (_) {}
+      retrieval_attempts.push(attempt);
+    } catch (error) {
+      attempt.reason = String(error?.message || error).slice(0, 240);
+      retrieval_attempts.push(attempt);
+    }
   }
 
   return {
-    attempted: true, query, research_id: researchId, providers, source_count: sources.length, sources,
-    reason: sources.length ? "Public pages were retrieved and saved as unverified research sources." : "Search results were found, but no publisher page could be retrieved. No evidence was treated as verified."
+    attempted: true, query, research_id: researchId, providers, source_count: sources.length, sources, retrieval_attempts,
+    reason: sources.length ? "Public pages were retrieved and saved as unverified research sources." : "Search results were found, but publisher-page retrieval failed. See per-page retrieval diagnostics. No evidence was treated as verified."
   };
 }
 
@@ -6544,7 +6582,7 @@ async function handleTalk(request, env, db) {
       },
       conversation_saved: true,
       conversation_saved_to_memory: false,
-      web_research: { attempted: Boolean(webResearch.attempted), query: webResearch.query || null, research_id: webResearch.research_id || null, source_count: Number(webResearch.source_count || 0), reason: webResearch.reason || null, providers: (webResearch.providers || []).map(provider => ({ name: provider.name, attempted: Boolean(provider.attempted), http_status: provider.http_status ?? null, results_found: Number(provider.results_found || 0), error: provider.error || null })), sources: (webResearch.sources || []).map(source => ({ title: source.title, url: source.url, host: source.host, status: source.status, search_provider: source.search_provider || null })) },
+      web_research: { attempted: Boolean(webResearch.attempted), query: webResearch.query || null, research_id: webResearch.research_id || null, source_count: Number(webResearch.source_count || 0), reason: webResearch.reason || null, providers: (webResearch.providers || []).map(provider => ({ name: provider.name, attempted: Boolean(provider.attempted), http_status: provider.http_status ?? null, results_found: Number(provider.results_found || 0), error: provider.error || null })), retrieval_attempts: (webResearch.retrieval_attempts || []).map(item => ({ title: item.title, url: item.url, host: item.host, search_provider: item.search_provider, attempted: Boolean(item.attempted), http_status: item.http_status ?? null, retrieval_status: item.retrieval_status || "unknown", reason: item.reason || null })), sources: (webResearch.sources || []).map(source => ({ title: source.title, url: source.url, host: source.host, status: source.status, search_provider: source.search_provider || null })) },
       message_id: userMessageId
     });
   } catch (error) {
@@ -6658,6 +6696,24 @@ function talkPage() {
         providerList.appendChild(item);
       });
       researchDetails.appendChild(providerList);
+    }
+
+    if (Array.isArray(research?.retrieval_attempts) && research.retrieval_attempts.length) {
+      const heading = document.createElement("strong");
+      heading.textContent = "Publisher-page retrieval attempts";
+      researchDetails.appendChild(heading);
+      const attemptList = document.createElement("ul");
+      research.retrieval_attempts.forEach(attempt => {
+        const item = document.createElement("li");
+        const statusText = attempt.retrieval_status === "retrieved" || attempt.retrieval_status === "retrieved_existing"
+          ? attempt.retrieval_status
+          : "failed";
+        item.textContent = (attempt.host || attempt.title || "Unknown host") + " — " + statusText
+          + (attempt.http_status != null ? " (HTTP " + attempt.http_status + ")" : "")
+          + (attempt.reason ? ": " + attempt.reason : "");
+        attemptList.appendChild(item);
+      });
+      researchDetails.appendChild(attemptList);
     }
 
     if (Array.isArray(research?.sources) && research.sources.length) {
