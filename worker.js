@@ -2289,6 +2289,75 @@ async function handleSelfDirectedResearch(db) {
   });
 }
 
+async function handleAutonomousBrowsingCycle(db, env, currentRunId) {
+  const startedAt = new Date().toISOString();
+
+  // Keep this research heartbeat independent from the heavier hourly
+  // self-evaluation/development cycle. A short lease prevents overlapping runs.
+  const active = await db.prepare(`
+    SELECT id
+    FROM autonomous_cycle_runs
+    WHERE trigger = 'cron:*/15 * * * *'
+      AND status = 'running'
+      AND id <> ?
+      AND started_at >= datetime('now', '-30 minutes')
+    ORDER BY id DESC
+    LIMIT 1
+  `).bind(currentRunId).first();
+
+  if (active) {
+    return {
+      status: "skipped",
+      reason: "A recent independent browsing cycle is still running.",
+      active_run_id: active.id,
+      started_at: startedAt
+    };
+  }
+
+  const learningPlanResponse = await handleSelfDirectedResearch(db);
+  const learningPlan = await learningPlanResponse.json();
+
+  const discovery = await handleAutonomousResearchDiscovery(db);
+  const sourceReview = await handleAutonomousResearchReview(db);
+  const evidenceAssessment = await handleAutonomousEvidenceAssessment(db, env);
+  const claimQueue = await handleQueueResearchAssessmentClaims(db);
+  const claimVerification = await handleAutonomousClaimVerification(db, env);
+
+  const saved = Number(discovery.sources_saved || discovery.sources_added || 0);
+  const result = {
+    status: "completed",
+    started_at: startedAt,
+    completed_at: new Date().toISOString(),
+    mode: "independent_scheduled_web_research",
+    research_planning: learningPlan,
+    web_discovery: discovery,
+    source_review: sourceReview,
+    evidence_assessment: evidenceAssessment,
+    claim_queue: claimQueue,
+    claim_verification: claimVerification,
+    sources_saved_this_cycle: saved,
+    safeguards: {
+      collected_sources_remain_unverified_until_assessed: true,
+      principles_changed: false,
+      lessons_changed_by_discovery: false
+    }
+  };
+
+  await db.prepare(`
+    INSERT INTO development_cycles
+      (trigger, action, reason, result, status)
+    VALUES (?, ?, ?, ?, ?)
+  `).bind(
+    "independent_web_research",
+    "plan_search_assess",
+    "Aren's separate scheduled browsing process planned research, searched public web sources, and ran source/evidence review without a user prompt.",
+    JSON.stringify(result),
+    "completed"
+  ).run();
+
+  return result;
+}
+
 async function handleAutonomousCycle(db, env) {
   const cycleStarted = new Date().toISOString();
 
@@ -6602,6 +6671,7 @@ export default {
     try {
       await ensureTables(db);
       const trigger = "cron:" + String(event?.cron || "scheduled");
+      const isBrowsingHeartbeat = String(event?.cron || "") === "*/15 * * * *";
       const inserted = await db.prepare(`
         INSERT INTO autonomous_cycle_runs (trigger, status)
         VALUES (?, 'running')
@@ -6609,6 +6679,22 @@ export default {
       const runId = inserted.meta?.last_row_id || null;
 
       try {
+        if (isBrowsingHeartbeat) {
+          const browsingResult = await handleAutonomousBrowsingCycle(db, env, runId);
+          await db.prepare(`
+            UPDATE autonomous_cycle_runs
+            SET status = ?,
+                completed_at = CURRENT_TIMESTAMP,
+                result = ?
+            WHERE id = ?
+          `).bind(
+            browsingResult.status === "skipped" ? "skipped" : "completed",
+            JSON.stringify(browsingResult),
+            runId
+          ).run();
+          return;
+        }
+
         const response = await handleAutonomousCycle(db, env);
         const result = await response.json();
         const aiReview = await handleAIDevelopmentReview(db, env);
