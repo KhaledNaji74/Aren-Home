@@ -3680,6 +3680,123 @@ async function handleResearchDiscover(db, url) {
       }
     }
 
+    // If Bing is blocked, throttled, or returns no usable candidates, fall
+    // back to Google News RSS. This is a second independent public search
+    // endpoint; results still pass the same relevance checks and safe page fetch.
+    const googleNewsProvider = {
+      name: "Google News RSS",
+      attempted: false,
+      queries_attempted: [],
+      candidates_found: 0,
+      pages_fetched: 0,
+      sources_saved: 0,
+      errors: []
+    };
+    if (saved.length < 3 && generalWebProvider.sources_saved === 0) {
+      const googleCandidates = new Map();
+      for (const googleTerm of uniqueSearchTerms.slice(0, 3)) {
+        googleNewsProvider.attempted = true;
+        const diagnostic = { search_term: googleTerm, http_status: null, rss_items_found: 0 };
+        googleNewsProvider.queries_attempted.push(diagnostic);
+        try {
+          const googleUrl = new URL("https://news.google.com/rss/search");
+          googleUrl.search = new URLSearchParams({
+            q: googleTerm,
+            hl: "en-US",
+            gl: "US",
+            ceid: "US:en"
+          }).toString();
+          const response = await fetch(googleUrl.toString(), {
+            headers: {
+              "accept": "application/rss+xml, application/xml, text/xml;q=0.9",
+              "user-agent": "Mozilla/5.0 (compatible; Aren-Home/1.0)"
+            },
+            signal: AbortSignal.timeout(10000)
+          });
+          diagnostic.http_status = response.status;
+          if (!response.ok) {
+            googleNewsProvider.errors.push("HTTP " + response.status + " for query: " + googleTerm);
+            continue;
+          }
+          const xml = (await response.text()).slice(0, 120000);
+          const items = [...xml.matchAll(/<item\\b[^>]*>([\\s\\S]*?)<\\/item>/gi)];
+          diagnostic.rss_items_found = items.length;
+          const decode = value => String(value || "")
+            .replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g, "$1")
+            .replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
+            .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, "<")
+            .replace(/&gt;/gi, ">").trim();
+          for (const match of items) {
+            const block = match[1];
+            const title = decode((block.match(/<title>([\\s\\S]*?)<\\/title>/i) || [])[1]);
+            const link = decode((block.match(/<link>([\\s\\S]*?)<\\/link>/i) || [])[1]);
+            const description = decode((block.match(/<description>([\\s\\S]*?)<\\/description>/i) || [])[1]);
+            if (!title || !link) continue;
+            let candidateUrl;
+            try { candidateUrl = new URL(link); } catch (_) { continue; }
+            if (!["http:", "https:"].includes(candidateUrl.protocol)) continue;
+            const candidateText = title + " " + description;
+            const queryConcepts = new Set(conceptMatches(googleTerm));
+            const candidateConcepts = new Set(conceptMatches(candidateText));
+            const matched = [...queryConcepts].filter(concept => candidateConcepts.has(concept)).length;
+            const score = relevanceScore(googleTerm, { text: candidateText });
+            const minimum = queryConcepts.size >= 2 ? 2 : 1;
+            if (matched < minimum || score < 0.08) continue;
+            const key = candidateUrl.toString();
+            const previous = googleCandidates.get(key);
+            if (!previous || score > previous.score) {
+              googleCandidates.set(key, {
+                title, url: key, description, score,
+                matched_concept_groups: matched,
+                discovery_query: googleTerm
+              });
+            }
+          }
+        } catch (error) {
+          googleNewsProvider.errors.push(String(error?.message || error).slice(0, 300));
+        }
+      }
+      const candidates = [...googleCandidates.values()]
+        .sort((a, b) => b.score - a.score || b.matched_concept_groups - a.matched_concept_groups);
+      googleNewsProvider.candidates_found = candidates.length;
+      for (const candidate of candidates.slice(0, 3)) {
+        const checked = validateResearchTarget(candidate.url);
+        if (!checked.ok) continue;
+        const existing = await db.prepare(
+          "SELECT id FROM research_sources WHERE research_id = ? AND source_url = ? LIMIT 1"
+        ).bind(researchId, checked.url.toString()).first();
+        if (existing) continue;
+        try {
+          const pageResponse = await handleResearchUrl(
+            db,
+            new URL("https://aren-home.workers.dev/research-url?research_id=" +
+              researchId + "&url=" + encodeURIComponent(checked.url.toString()))
+          );
+          const pageResult = await pageResponse.json();
+          if (pageResult?.source_id) {
+            googleNewsProvider.pages_fetched++;
+            googleNewsProvider.sources_saved++;
+            saved.push({
+              source_id: pageResult.source_id,
+              title: candidate.title,
+              source_url: checked.url.toString(),
+              provider: "Google News RSS",
+              discovery_query: candidate.discovery_query,
+              source_status: "unverified",
+              relevance_score: candidate.score,
+              characters_saved: pageResult.characters_saved || 0
+            });
+          } else {
+            googleNewsProvider.errors.push(
+              candidate.title + ": " + String(pageResult?.reason || pageResult?.status || "page fetch failed")
+            );
+          }
+        } catch (error) {
+          googleNewsProvider.errors.push(candidate.title + ": " + String(error?.message || error).slice(0, 250));
+        }
+      }
+    }
+
     // Search OpenAlex across several targeted terms instead of relying on one query.
     // OpenAlex is multidisciplinary; every candidate must still pass the strict
     // title-and-abstract relevance gate before it can be saved.
@@ -4001,6 +4118,7 @@ async function handleResearchDiscover(db, url) {
       candidates_found: candidates.length,
       wikipedia_leads_only: candidates.length,
       general_web_provider: generalWebProvider,
+      fallback_web_provider: googleNewsProvider,
       alternative_provider: alternativeProvider,
       tertiary_provider: europePmcProvider,
       sources_saved: saved.length,
