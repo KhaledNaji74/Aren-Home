@@ -3719,18 +3719,18 @@ async function handleResearchDiscover(db, url) {
             continue;
           }
           const xml = (await response.text()).slice(0, 120000);
-          const items = [...xml.matchAll(/<item\\b[^>]*>([\\s\\S]*?)<\\/item>/gi)];
+          const items = [...xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)];
           diagnostic.rss_items_found = items.length;
           const decode = value => String(value || "")
-            .replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g, "$1")
+            .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
             .replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
             .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, "<")
             .replace(/&gt;/gi, ">").trim();
           for (const match of items) {
             const block = match[1];
-            const title = decode((block.match(/<title>([\\s\\S]*?)<\\/title>/i) || [])[1]);
-            const link = decode((block.match(/<link>([\\s\\S]*?)<\\/link>/i) || [])[1]);
-            const description = decode((block.match(/<description>([\\s\\S]*?)<\\/description>/i) || [])[1]);
+            const title = decode((block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1]);
+            const link = decode((block.match(/<link>([\s\S]*?)<\/link>/i) || [])[1]);
+            const description = decode((block.match(/<description>([\s\S]*?)<\/description>/i) || [])[1]);
             if (!title || !link) continue;
             let candidateUrl;
             try { candidateUrl = new URL(link); } catch (_) { continue; }
