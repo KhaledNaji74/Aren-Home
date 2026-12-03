@@ -6260,13 +6260,9 @@ async function handleOnDemandTalkResearch(db, env, message) {
       response_format: {
         type: "json_schema",
         json_schema: {
-          name: "web_research_decision",
-          schema: {
-            type: "object",
-            properties: { search: { type: "boolean" }, query: { type: "string" }, reason: { type: "string" } },
-            required: ["search", "query", "reason"],
-            additionalProperties: false
-          }
+          type: "object",
+          properties: { search: { type: "boolean" }, query: { type: "string" }, reason: { type: "string" } },
+          required: ["search", "query", "reason"]
         }
       },
       max_tokens: 160,
@@ -6494,7 +6490,12 @@ async function handleTalk(request, env, db) {
     `).bind(sessionId, message).run();
     const userMessageId = Number(userInsert.meta?.last_row_id || 0);
 
-    const webResearch = await handleOnDemandTalkResearch(db, env, message);
+    let webResearch;
+    try {
+      webResearch = await handleOnDemandTalkResearch(db, env, message);
+    } catch (researchError) {
+      webResearch = { attempted: false, reason: "On-demand research failed without blocking the conversation: " + String(researchError?.message || researchError).slice(0, 180), sources: [] };
+    }
 
     const model = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
     const response = await env.AI.run(model, {
