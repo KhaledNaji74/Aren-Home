@@ -5843,7 +5843,25 @@ async function handleSoftwareDevelopmentReview(db, env) {
   try {
     // Aren reviews the public source repository, not an assumed copy of its
     // deployed Worker. A source revision is retained so findings are auditable.
-    const sourceUrl = "https://raw.githubusercontent.com/KhaledNaji74/Aren-Home/main/worker.js";
+    const revisionResponse = await fetch(
+      "https://api.github.com/repos/KhaledNaji74/Aren-Home/commits/main",
+      {
+        headers: {
+          "accept": "application/vnd.github+json",
+          "user-agent": "Aren-Home/1.0 (independent software review)"
+        },
+        signal: AbortSignal.timeout(15000)
+      }
+    );
+    if (!revisionResponse.ok) {
+      throw new Error("Could not resolve the reviewed main-branch commit: HTTP " + revisionResponse.status);
+    }
+    const revisionData = await revisionResponse.json();
+    const sourceRevision = String(revisionData?.sha || "");
+    if (!/^[a-f0-9]{40}$/i.test(sourceRevision)) {
+      throw new Error("GitHub did not return a valid source commit SHA.");
+    }
+    const sourceUrl = "https://raw.githubusercontent.com/KhaledNaji74/Aren-Home/" + sourceRevision + "/worker.js";
     const sourceResponse = await fetch(sourceUrl, {
       headers: {
         "accept": "text/plain",
@@ -5852,7 +5870,7 @@ async function handleSoftwareDevelopmentReview(db, env) {
       signal: AbortSignal.timeout(15000)
     });
     if (!sourceResponse.ok) {
-      throw new Error("Could not retrieve repository source: HTTP " + sourceResponse.status);
+      throw new Error("Could not retrieve pinned repository source: HTTP " + sourceResponse.status);
     }
     const sourceCode = (await sourceResponse.text()).slice(0, 350000);
     if (sourceCode.length < 1000) throw new Error("Repository source was unexpectedly short.");
@@ -5918,7 +5936,7 @@ async function handleSoftwareDevelopmentReview(db, env) {
 
     const context = {
       repository: "KhaledNaji74/Aren-Home",
-      source_revision: sourceResponse.headers.get("etag") || sourceResponse.headers.get("last-modified") || "not supplied",
+      source_revision: sourceRevision,
       source_note: "This is the public main-branch source, not proof of the currently deployed Worker revision.",
       recent_autonomous_runs: runs.results || [],
       recent_research_discoveries: discoveryHistory,
@@ -6051,11 +6069,22 @@ async function handleSoftwareChangeProposal(db, env) {
   ];
 
   try {
+    const revisionResponse = await fetch(
+      "https://api.github.com/repos/KhaledNaji74/Aren-Home/commits/main",
+      {
+        headers: { "accept": "application/vnd.github+json", "user-agent": "Aren-Home/1.0 (code proposal generator)" },
+        signal: AbortSignal.timeout(15000)
+      }
+    );
+    if (!revisionResponse.ok) throw new Error("Could not resolve current main commit: HTTP " + revisionResponse.status);
+    const revisionData = await revisionResponse.json();
+    const sourceRevision = String(revisionData?.sha || "");
+    if (!/^[a-f0-9]{40}$/i.test(sourceRevision)) throw new Error("GitHub did not return a valid source commit SHA.");
     const sourceResponse = await fetch(
-      "https://raw.githubusercontent.com/KhaledNaji74/Aren-Home/main/worker.js",
+      "https://raw.githubusercontent.com/KhaledNaji74/Aren-Home/" + sourceRevision + "/worker.js",
       { headers: { "accept": "text/plain" }, signal: AbortSignal.timeout(15000) }
     );
-    if (!sourceResponse.ok) throw new Error("Could not retrieve current source: HTTP " + sourceResponse.status);
+    if (!sourceResponse.ok) throw new Error("Could not retrieve pinned current source: HTTP " + sourceResponse.status);
     const source = (await sourceResponse.text()).slice(0, 350000);
     const excerpts = allowedFunctions.map(name => {
       const marker = "async function " + name + "(";
@@ -6077,7 +6106,7 @@ async function handleSoftwareChangeProposal(db, env) {
       findings: parseList(review.findings_json),
       recommendations: parseList(review.proposals_json),
       risks: parseList(review.risks_json),
-      current_source_revision: sourceResponse.headers.get("etag") || sourceResponse.headers.get("last-modified") || "not supplied",
+      current_source_revision: sourceRevision,
       reviewed_source_revision: review.source_revision || "not supplied",
       source_excerpts: excerpts
     };
