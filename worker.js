@@ -6069,17 +6069,12 @@ async function handleSoftwareChangeProposal(db, env) {
   ];
 
   try {
-    const revisionResponse = await fetch(
-      "https://api.github.com/repos/KhaledNaji74/Aren-Home/commits/main",
-      {
-        headers: { "accept": "application/vnd.github+json", "user-agent": "Aren-Home/1.0 (code proposal generator)" },
-        signal: AbortSignal.timeout(15000)
-      }
-    );
-    if (!revisionResponse.ok) throw new Error("Could not resolve current main commit: HTTP " + revisionResponse.status);
-    const revisionData = await revisionResponse.json();
-    const sourceRevision = String(revisionData?.sha || "");
-    if (!/^[a-f0-9]{40}$/i.test(sourceRevision)) throw new Error("GitHub did not return a valid source commit SHA.");
+    // A proposal must be based on the exact revision that the review assessed.
+    // Do not silently combine an older review with newer, unreviewed source.
+    const sourceRevision = String(review.source_revision || "");
+    if (!/^[a-f0-9]{40}$/i.test(sourceRevision)) {
+      throw new Error("The completed review has no valid pinned source commit; refusing to create a proposal from mismatched code.");
+    }
     const sourceResponse = await fetch(
       "https://raw.githubusercontent.com/KhaledNaji74/Aren-Home/" + sourceRevision + "/worker.js",
       { headers: { "accept": "text/plain" }, signal: AbortSignal.timeout(15000) }
@@ -6089,7 +6084,7 @@ async function handleSoftwareChangeProposal(db, env) {
     const excerpts = allowedFunctions.map(name => {
       const marker = "async function " + name + "(";
       const start = source.indexOf(marker);
-      if (start < 0) return { name, source: "Not found in current main source." };
+      if (start < 0) throw new Error("Reviewed source revision is missing allowed target function: " + name);
       const tail = source.slice(start + marker.length);
       const next = tail.search(/\n(?:async )?function [A-Za-z0-9_]+\(/);
       const end = next >= 0 ? start + marker.length + next : source.length;
