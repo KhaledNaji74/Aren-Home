@@ -7245,6 +7245,7 @@ function homepage() {
   <a href="/lessons">Lessons</a>
   <a href="/development">Development</a>
   <a href="/software-development">Software Self-Review</a>
+  <a href="/software-change-proposals">Code Proposals</a>
   <a href="/self-inspection">Self Inspection</a>
   <a href="/self-evaluate">Self Evaluation</a>
   <a href="/principle-candidates">Principle Candidates</a>
