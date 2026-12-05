@@ -46,7 +46,7 @@ test("publisher records failed attempts for audit", () => {
 });
 
 test("publisher is only invoked from the scheduled autonomous cycle", () => {
-  const calls = worker.match(/await handlePublishSoftwareChangeProposal\\(db, env\\)/g) || [];
+  const calls = worker.match(/await handlePublishSoftwareChangeProposal\(db, env\)/g) || [];
   assert.equal(calls.length, 1, "publisher must have exactly one call site");
   assert.match(worker, /result\.software_change_publication = await handlePublishSoftwareChangeProposal\(db, env\)/);
 });
