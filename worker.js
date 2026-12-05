@@ -318,6 +318,20 @@ async function ensureTables(db) {
   `).run();
 
   await db.prepare(`
+    CREATE TABLE IF NOT EXISTS software_change_publications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      proposal_id INTEGER NOT NULL UNIQUE,
+      status TEXT NOT NULL DEFAULT 'publishing',
+      branch_name TEXT,
+      pull_request_number INTEGER,
+      pull_request_url TEXT,
+      error TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      completed_at DATETIME
+    )
+  `).run();
+
+  await db.prepare(`
     CREATE TABLE IF NOT EXISTS ai_development_review_questions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       review_id INTEGER NOT NULL,
@@ -6174,12 +6188,196 @@ async function handleSoftwareChangeProposal(db, env) {
   }
 }
 
+async function handlePublishSoftwareChangeProposal(db, env) {
+  const token = String(env?.AREN_GITHUB_TOKEN || "").trim();
+  if (!token) {
+    return { status: "blocked", reason: "AREN_GITHUB_TOKEN is not configured; no GitHub write access is available." };
+  }
+
+  const proposal = await db.prepare(`
+    SELECT p.id, p.review_id, p.target_function, p.title, p.proposed_code,
+           p.source_revision, r.source_revision AS review_revision
+    FROM software_change_proposals p
+    JOIN software_development_reviews r ON r.id = p.review_id
+    LEFT JOIN software_change_publications x ON x.proposal_id = p.id
+    WHERE p.status = 'draft' AND x.id IS NULL
+    ORDER BY p.id ASC
+    LIMIT 1
+  `).first();
+  if (!proposal) return { status: "skipped", reason: "No unpublished draft proposal is available." };
+
+  const allowedFunctions = new Set([
+    "handleAutonomousBrowsingCycle",
+    "handleAutonomousResearchDiscovery",
+    "handleResearchDiscover",
+    "handleAIDevelopmentReview",
+    "handleExecuteDevelopment"
+  ]);
+  const sourceRevision = String(proposal.source_revision || "");
+  if (
+    !allowedFunctions.has(String(proposal.target_function || "")) ||
+    !/^[a-f0-9]{40}$/i.test(sourceRevision) ||
+    sourceRevision !== String(proposal.review_revision || "")
+  ) {
+    return { status: "rejected", proposal_id: proposal.id, reason: "Proposal target or pinned review revision failed validation." };
+  }
+
+  const branch = "aren/proposal-" + proposal.id;
+  const api = "https://api.github.com";
+  const headers = {
+    "accept": "application/vnd.github+json",
+    "authorization": "Bearer " + token,
+    "content-type": "application/json",
+    "user-agent": "Aren-Home/1.0 (constrained code proposal publisher)",
+    "x-github-api-version": "2022-11-28"
+  };
+  const record = await db.prepare(`
+    INSERT INTO software_change_publications (proposal_id, status, branch_name)
+    VALUES (?, 'publishing', ?)
+  `).bind(proposal.id, branch).run();
+  const publicationId = record.meta?.last_row_id || null;
+
+  const githubRequest = async (url, options = {}) => {
+    const response = await fetch(url, {
+      ...options,
+      headers: { ...headers, ...(options.headers || {}) },
+      signal: AbortSignal.timeout(20000)
+    });
+    const body = await response.text();
+    let data = {};
+    try { data = body ? JSON.parse(body) : {}; } catch (_) {
+      throw new Error("GitHub returned a non-JSON response (HTTP " + response.status + ").");
+    }
+    if (!response.ok) {
+      throw new Error("GitHub API HTTP " + response.status + ": " + String(data.message || "request failed").slice(0, 400));
+    }
+    return data;
+  };
+
+  try {
+    const sourceFile = await githubRequest(
+      api + "/repos/KhaledNaji74/Aren-Home/contents/worker.js?ref=" + sourceRevision
+    );
+    if (sourceFile.encoding !== "base64" || !sourceFile.content || !sourceFile.sha) {
+      throw new Error("Pinned worker.js was not returned as a base64 GitHub contents object.");
+    }
+    const binary = atob(String(sourceFile.content).replace(/\s/g, ""));
+    const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+    const source = new TextDecoder().decode(bytes);
+    if (source.length < 1000) throw new Error("Pinned source file is unexpectedly short.");
+
+    const target = String(proposal.target_function);
+    const marker = "async function " + target + "(";
+    const start = source.indexOf(marker);
+    if (start < 0) throw new Error("Target function is absent from the pinned source.");
+    const nextAsync = source.indexOf("\nasync function ", start + marker.length);
+    const nextSync = source.indexOf("\nfunction ", start + marker.length);
+    const boundaries = [nextAsync, nextSync].filter(index => index >= 0);
+    const end = boundaries.length ? Math.min(...boundaries) : source.length;
+    const oldFunction = source.slice(start, end).trimEnd();
+    const replacement = String(proposal.proposed_code || "").trim();
+    if (
+      replacement.length < 80 ||
+      replacement.length > 14000 ||
+      !new RegExp("^async\\s+function\\s+" + target + "\\s*\\(").test(replacement) ||
+      !replacement.endsWith("}")
+    ) {
+      throw new Error("Proposed replacement failed target-signature, length, or closing-brace checks.");
+    }
+    const forbidden = /\b(eval|Function|importScripts)\s*\(|\bprocess\.env\b|BEGIN (RSA|OPENSSH|EC) PRIVATE KEY|api[_-]?key\s*[:=]|\bimport\s*\(/i;
+    if (forbidden.test(replacement)) throw new Error("Proposed replacement contains a prohibited execution or secret pattern.");
+
+    if (source.split(oldFunction).length !== 2) {
+      throw new Error("The original target function is not unique in the pinned source.");
+    }
+    const updatedSource = source.slice(0, start) + replacement + source.slice(end);
+    if (updatedSource === source || !updatedSource.includes(replacement)) {
+      throw new Error("Patch isolation check failed.");
+    }
+
+    await githubRequest(api + "/repos/KhaledNaji74/Aren-Home/git/refs", {
+      method: "POST",
+      body: JSON.stringify({ ref: "refs/heads/" + branch, sha: sourceRevision })
+    });
+
+    const encodedBytes = new TextEncoder().encode(updatedSource);
+    let binaryContent = "";
+    for (let offset = 0; offset < encodedBytes.length; offset += 0x8000) {
+      binaryContent += String.fromCharCode(...encodedBytes.subarray(offset, offset + 0x8000));
+    }
+    await githubRequest(api + "/repos/KhaledNaji74/Aren-Home/contents/worker.js", {
+      method: "PUT",
+      body: JSON.stringify({
+        message: "Aren proposal " + proposal.id + ": " + String(proposal.title || "constrained improvement").slice(0, 100),
+        content: btoa(binaryContent),
+        sha: sourceFile.sha,
+        branch
+      })
+    });
+
+    const pullRequest = await githubRequest(api + "/repos/KhaledNaji74/Aren-Home/pulls", {
+      method: "POST",
+      body: JSON.stringify({
+        title: "[Aren proposal " + proposal.id + "] " + String(proposal.title || "Software improvement").slice(0, 160),
+        head: branch,
+        base: "main",
+        draft: true,
+        body: [
+          "## Aren-generated code proposal",
+          "",
+          "This draft was generated from software review #" + proposal.review_id + ".",
+          "Target: `" + target + "`",
+          "Reviewed source commit: `" + sourceRevision + "`",
+          "",
+          "## Safety and validation",
+          "- Only the allowlisted function replacement is included.",
+          "- GitHub Actions must pass before human review.",
+          "- This PR is intentionally opened as a draft.",
+          "- Aren will not merge or deploy this change.",
+          "- Review the generated code carefully; model output is untrusted."
+        ].join("\n")
+      })
+    });
+
+    await db.prepare(`
+      UPDATE software_change_publications
+      SET status = 'pull_request_open',
+          pull_request_number = ?,
+          pull_request_url = ?,
+          completed_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).bind(pullRequest.number || null, pullRequest.html_url || null, publicationId).run();
+
+    return {
+      status: "pull_request_open",
+      proposal_id: proposal.id,
+      branch,
+      pull_request_number: pullRequest.number || null,
+      pull_request_url: pullRequest.html_url || null,
+      draft: true,
+      auto_merge: false,
+      auto_deploy: false
+    };
+  } catch (error) {
+    const message = String(error?.message || error).slice(0, 900);
+    await db.prepare(`
+      UPDATE software_change_publications
+      SET status = 'failed', error = ?, completed_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).bind(message, publicationId).run();
+    return { status: "failed", proposal_id: proposal.id, branch, error: message };
+  }
+}
+
 async function handleSoftwareChangeProposals(db) {
   const result = await db.prepare(`
-    SELECT id, review_id, status, target_function, title, rationale,
-           proposed_code, validation_plan, risk_notes, source_revision, created_at
-    FROM software_change_proposals
-    ORDER BY id DESC
+    SELECT p.id, p.review_id, p.status, p.target_function, p.title, p.rationale,
+           p.proposed_code, p.validation_plan, p.risk_notes, p.source_revision, p.created_at,
+           x.status AS publication_status, x.branch_name, x.pull_request_number,
+           x.pull_request_url, x.error AS publication_error
+    FROM software_change_proposals p
+    LEFT JOIN software_change_publications x ON x.proposal_id = p.id
+    ORDER BY p.id DESC
     LIMIT 10
   `).all();
   return json(result.results || []);
@@ -7778,6 +7976,9 @@ export default {
         };
         result.software_development_review = softwareReview;
         result.software_change_proposal = softwareChangeProposal;
+        // A narrowly scoped GitHub token enables draft PR creation. The PR is
+        // always opened as a draft; Aren never merges or deploys its own code.
+        result.software_change_publication = await handlePublishSoftwareChangeProposal(db, env);
         await db.prepare(`
           UPDATE autonomous_cycle_runs
           SET status = 'completed',
