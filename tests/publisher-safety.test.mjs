@@ -30,8 +30,8 @@ test("publisher uses a fixed allowlist of target functions", () => {
 test("publisher rejects dangerous generated-code patterns", () => {
   assert.match(publisher, /const forbidden = \/.*eval/);
   assert.match(publisher, /importScripts/);
-  assert.match(publisher, /process\\\.env/);
-  assert.match(publisher, /api\[_-\]\?key/);
+  assert.ok(publisher.includes("process\\.env"), "process.env access must remain prohibited");
+  assert.ok(publisher.includes("api[_-]?key"), "API-key pattern must remain prohibited");
 });
 
 test("publisher opens draft PRs and never merges or deploys", () => {
