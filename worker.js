@@ -6287,8 +6287,11 @@ async function handlePublishSoftwareChangeProposal(db, env) {
     const forbidden = /\b(eval|Function|importScripts)\s*\(|\bprocess\.env\b|BEGIN (RSA|OPENSSH|EC) PRIVATE KEY|api[_-]?key\s*[:=]|\bimport\s*\(/i;
     if (forbidden.test(replacement)) throw new Error("Proposed replacement contains a prohibited execution or secret pattern.");
 
+    if (source.split(oldFunction).length !== 2) {
+      throw new Error("The original target function is not unique in the pinned source.");
+    }
     const updatedSource = source.slice(0, start) + replacement + source.slice(end);
-    if (updatedSource === source || updatedSource.split(oldFunction).length !== 1) {
+    if (updatedSource === source || !updatedSource.includes(replacement)) {
       throw new Error("Patch isolation check failed.");
     }
 
