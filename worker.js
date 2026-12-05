@@ -5800,15 +5800,15 @@ async function handleSoftwareDevelopmentReview(db, env) {
     return { status: "skipped", reason: "Workers AI binding is not configured." };
   }
 
-  const previous = await db.prepare(\`
+  const previous = await db.prepare(`
     SELECT id, status, created_at
     FROM software_development_reviews
     ORDER BY id DESC
     LIMIT 1
-  \`).first();
+  `).first();
   if (previous?.created_at) {
     const previousTime = Date.parse(String(previous.created_at).replace(" ", "T") + "Z");
-    if (Number.isFinite(previousTime) && Date.now() - previousTime < 24 * 60 * 60 * 1000) {
+    if (previous.status === "completed" && Number.isFinite(previousTime) && Date.now() - previousTime < 24 * 60 * 60 * 1000) {
       return {
         status: "skipped",
         reason: "The daily independent software review has already run.",
@@ -5818,10 +5818,10 @@ async function handleSoftwareDevelopmentReview(db, env) {
     }
   }
 
-  const inserted = await db.prepare(\`
+  const inserted = await db.prepare(`
     INSERT INTO software_development_reviews (status, model)
     VALUES ('running', ?)
-  \`).bind(model).run();
+  `).bind(model).run();
   const reviewId = inserted.meta?.last_row_id || null;
 
   try {
@@ -5860,25 +5860,25 @@ async function handleSoftwareDevelopmentReview(db, env) {
     ];
 
     const [runs, discoveries, taskCounts] = await Promise.all([
-      db.prepare(\`
+      db.prepare(`
         SELECT id, trigger, status, started_at, completed_at, error
         FROM autonomous_cycle_runs
         ORDER BY id DESC
         LIMIT 8
-      \`).all(),
-      db.prepare(\`
+      `).all(),
+      db.prepare(`
         SELECT d.id, d.research_id, r.question, d.attempt_number,
                d.sources_before, d.sources_after, d.status, d.details, d.created
         FROM research_discovery_runs d
         LEFT JOIN research r ON r.id = d.research_id
         ORDER BY d.id DESC
         LIMIT 8
-      \`).all(),
-      db.prepare(\`
+      `).all(),
+      db.prepare(`
         SELECT status, COUNT(*) AS count
         FROM development_tasks
         GROUP BY status
-      \`).all()
+      `).all()
     ]);
 
     const discoveryHistory = (discoveries.results || []).map(row => {
@@ -5929,7 +5929,7 @@ async function handleSoftwareDevelopmentReview(db, env) {
         },
         {
           role: "user",
-          content: "Perform an independent software review of Aren's own research, browsing, self-evaluation, and development implementation. Use the run history to check whether claimed capabilities produce observable results. Prioritize: successful end-to-end web retrieval, useful research yield, repeated failures, schedule health, self-inspection, and the gap between internal development tasks and actual code changes. Identify at most five findings and three concrete proposals. Avoid generic advice and do not merely restate existing features.\\n\\n" + JSON.stringify(context).slice(0, 28000)
+          content: "Perform an independent software review of Aren's own research, browsing, self-evaluation, and development implementation. Use the run history to check whether claimed capabilities produce observable results. Prioritize: successful end-to-end web retrieval, useful research yield, repeated failures, schedule health, self-inspection, and the gap between internal development tasks and actual code changes. Identify at most five findings and three concrete proposals. Avoid generic advice and do not merely restate existing features.\n\n" + JSON.stringify(context).slice(0, 28000)
         }
       ],
       response_format: { type: "json_schema", json_schema: schema },
@@ -5966,7 +5966,7 @@ async function handleSoftwareDevelopmentReview(db, env) {
       risks: cleanList(parsed.risks)
     };
 
-    await db.prepare(\`
+    await db.prepare(`
       UPDATE software_development_reviews
       SET status = 'completed',
           source_revision = ?,
@@ -5975,7 +5975,7 @@ async function handleSoftwareDevelopmentReview(db, env) {
           proposals_json = ?,
           risks_json = ?
       WHERE id = ?
-    \`).bind(
+    `).bind(
       context.source_revision,
       result.summary,
       JSON.stringify(result.findings),
@@ -5995,23 +5995,23 @@ async function handleSoftwareDevelopmentReview(db, env) {
     };
   } catch (error) {
     const message = String(error?.message || error).slice(0, 1000);
-    await db.prepare(\`
+    await db.prepare(`
       UPDATE software_development_reviews
       SET status = 'failed', error = ?
       WHERE id = ?
-    \`).bind(message, reviewId).run();
+    `).bind(message, reviewId).run();
     return { status: "failed", review_id: reviewId, model, error: message };
   }
 }
 
 async function handleSoftwareDevelopmentReviews(db) {
-  const result = await db.prepare(\`
+  const result = await db.prepare(`
     SELECT id, status, model, source_revision, summary,
            findings_json, proposals_json, risks_json, created_at, error
     FROM software_development_reviews
     ORDER BY id DESC
     LIMIT 10
-  \`).all();
+  `).all();
 
   return json((result.results || []).map(row => ({
     ...row,
