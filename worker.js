@@ -5857,20 +5857,54 @@ async function handleSoftwareDevelopmentReview(db, env) {
   try {
     // Aren reviews the public source repository, not an assumed copy of its
     // deployed Worker. A source revision is retained so findings are auditable.
+    const githubHeaders = {
+      "accept": "application/vnd.github+json",
+      "user-agent": "Aren-Home/1.0 (independent software review)"
+    };
+    // Reuse the repository-scoped token when configured. Public GitHub API
+    // requests can otherwise be rate-limited from shared Worker egress IPs.
+    if (env?.AREN_GITHUB_TOKEN) {
+      githubHeaders.authorization = "Bearer " + String(env.AREN_GITHUB_TOKEN).trim();
+    }
     const revisionResponse = await fetch(
       "https://api.github.com/repos/KhaledNaji74/Aren-Home/commits/main",
       {
-        headers: {
-          "accept": "application/vnd.github+json",
-          "user-agent": "Aren-Home/1.0 (independent software review)"
-        },
+        headers: githubHeaders,
         signal: AbortSignal.timeout(15000)
       }
     );
-    if (!revisionResponse.ok) {
-      throw new Error("Could not resolve the reviewed main-branch commit: HTTP " + revisionResponse.status);
+    let revisionData = null;
+    if (revisionResponse.ok) {
+      revisionData = await revisionResponse.json();
+    } else {
+      // The public Atom commit feed is a read-only fallback when GitHub's
+      // REST API returns 403 (commonly an unauthenticated rate limit).
+      const atomResponse = await fetch(
+        "https://github.com/KhaledNaji74/Aren-Home/commits/main.atom",
+        {
+          headers: {
+            "accept": "application/atom+xml",
+            "user-agent": "Aren-Home/1.0 (independent software review)"
+          },
+          signal: AbortSignal.timeout(15000)
+        }
+      );
+      if (!atomResponse.ok) {
+        throw new Error(
+          "Could not resolve the reviewed main-branch commit: GitHub API HTTP " +
+          revisionResponse.status + "; Atom feed HTTP " + atomResponse.status
+        );
+      }
+      const atomXml = await atomResponse.text();
+      const atomCommit = atomXml.match(
+        /<id>tag:github\.com,2008:Grit::Commit\/([a-f0-9]{40})<\/id>/i
+      );
+      if (!atomCommit?.[1]) {
+        throw new Error("GitHub API returned HTTP " + revisionResponse.status +
+          " and the Atom feed did not contain a valid commit SHA.");
+      }
+      revisionData = { sha: atomCommit[1] };
     }
-    const revisionData = await revisionResponse.json();
     const sourceRevision = String(revisionData?.sha || "");
     if (!/^[a-f0-9]{40}$/i.test(sourceRevision)) {
       throw new Error("GitHub did not return a valid source commit SHA.");

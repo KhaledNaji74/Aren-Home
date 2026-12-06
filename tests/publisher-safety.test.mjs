@@ -50,3 +50,12 @@ test("publisher is only invoked from the scheduled autonomous cycle", () => {
   assert.equal(calls.length, 1, "publisher must have exactly one call site");
   assert.match(worker, /result\.software_change_publication = await handlePublishSoftwareChangeProposal\(db, env\)/);
 });
+
+test("software review authenticates GitHub API reads when a token is available", () => {
+  assert.ok(worker.includes('githubHeaders.authorization = "Bearer " + String(env?.AREN_GITHUB_TOKEN).trim()'));
+});
+
+test("software review falls back to the public Atom commit feed after a GitHub API error", () => {
+  assert.ok(worker.includes("https://github.com/KhaledNaji74/Aren-Home/commits/main.atom"));
+  assert.ok(worker.includes("Atom feed did not contain a valid commit SHA"));
+});
