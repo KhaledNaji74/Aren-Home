@@ -2230,10 +2230,9 @@ async function handleSelfDirectedResearch(db) {
     const evidenceCount = Number(lesson.evidence_count || 0);
     const challengedCount = Number(lesson.challenged_count || 0);
     const sequence = priorQuestions.length + 1;
-    // Store only the actual angle label from old questions. Never copy entire
+    // Store every actual angle label from prior questions. Never copy entire
     // previous prompts into a new prompt: that caused recursive prompt bloat.
     const previousAngles = priorQuestions
-      .slice(-6)
       .map(row => {
         const match = String(row.question || "").match(/^Research angle [0-9]+: (.+?) Lesson:/i);
         return match ? normalize(match[1]) : "";
