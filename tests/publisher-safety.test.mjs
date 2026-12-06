@@ -20,6 +20,8 @@ test("self-directed research offers a broader set of distinct empirical angles",
   assert.match(planner, /Compare outcomes across affected groups/);
   assert.match(planner, /Examine unintended consequences and trade-offs/);
   assert.match(planner, /Triangulate quantitative outcome studies with qualitative accounts/);
+  assert.match(planner, /const previousAngles = priorQuestions\s*\.map\(row =>/);
+  assert.doesNotMatch(planner, /const previousAngles = priorQuestions\s*\.slice\(-6\)/);
   assert.match(planner, /priorQuestions\.some\(row =>[\s\S]*normalize\(row\.question\)\.includes\(normalize\(angle\)\)/);
   assert.match(planner, /twelve research angles before exhaustion/);
 });
