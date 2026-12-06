@@ -2230,10 +2230,9 @@ async function handleSelfDirectedResearch(db) {
     const evidenceCount = Number(lesson.evidence_count || 0);
     const challengedCount = Number(lesson.challenged_count || 0);
     const sequence = priorQuestions.length + 1;
-    // Store only the actual angle label from old questions. Never copy entire
+    // Store every actual angle label from prior questions. Never copy entire
     // previous prompts into a new prompt: that caused recursive prompt bloat.
     const previousAngles = priorQuestions
-      .slice(-6)
       .map(row => {
         const match = String(row.question || "").match(/^Research angle [0-9]+: (.+?) Lesson:/i);
         return match ? normalize(match[1]) : "";
@@ -2247,7 +2246,13 @@ async function handleSelfDirectedResearch(db) {
           "Examine plausible causal mechanisms and whether evidence supports those mechanisms rather than mere correlation.",
           "Compare competing explanations and frameworks that could account for the same outcomes.",
           "Find independent replication, systematic reviews, and high-quality studies that disagree with one another.",
-          "Identify boundary conditions, measurement problems, and limitations that could explain the mixed findings."
+          "Identify boundary conditions, measurement problems, and limitations that could explain the mixed findings.",
+          "Trace whether the lesson's predicted outcomes persist over time or fade as circumstances change.",
+          "Compare outcomes across affected groups and test whether averages conceal unequal effects.",
+          "Examine unintended consequences and trade-offs that may offset the apparent benefits.",
+          "Compare interventions that apply the lesson with credible alternatives or usual practice.",
+          "Triangulate quantitative outcome studies with qualitative accounts of how decisions were made and experienced.",
+          "Identify the strongest measurable indicators for the lesson and test whether different measures lead to different conclusions."
         ]
       : [
           "Identify direct empirical studies that test the lesson and define the outcomes they measured.",
@@ -2255,11 +2260,17 @@ async function handleSelfDirectedResearch(db) {
           "Compare the lesson across different contexts and identify where it does or does not apply.",
           "Examine the mechanisms and causal pathways that would make the lesson true or false.",
           "Compare competing explanations and identify what evidence distinguishes them.",
-          "Find independent replication and high-quality reviews, noting gaps and limitations."
+          "Find independent replication and high-quality reviews, noting gaps and limitations.",
+          "Trace whether the lesson's predicted outcomes persist over time or fade as circumstances change.",
+          "Compare outcomes across affected groups and test whether averages conceal unequal effects.",
+          "Examine unintended consequences and trade-offs that may offset the apparent benefits.",
+          "Compare interventions that apply the lesson with credible alternatives or usual practice.",
+          "Triangulate quantitative outcome studies with qualitative accounts of how decisions were made and experienced.",
+          "Identify the strongest measurable indicators for the lesson and test whether different measures lead to different conclusions."
         ];
 
-    // Pick the first genuinely unused method. When all six are exhausted,
-    // stop instead of endlessly creating cosmetically different questions.
+    // Expand the research space with distinct empirical angles. The full
+    // question history is still checked below, so old angles are never reused.
     const angle = angles.find(candidate => !previousAngles.includes(normalize(candidate)));
     if (!angle) {
       skipped.push({
@@ -2318,7 +2329,7 @@ async function handleSelfDirectedResearch(db) {
     "self_evaluation",
     "plan_self_directed_research",
     "Aren identified untested or challenged lessons and planned distinct follow-up angles only after prior discovery and source screening capacity was exhausted.",
-    JSON.stringify({ planned, skipped, question_limit: "no lifetime cap; one new question per eligible lesson per cycle" }),
+    JSON.stringify({ planned, skipped, question_limit: "no lifetime cap; one distinct question per eligible lesson per cycle, with twelve research angles before exhaustion" }),
     "completed"
   ).run();
 
