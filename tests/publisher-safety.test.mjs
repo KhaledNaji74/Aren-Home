@@ -9,6 +9,21 @@ const publisherEnd = worker.indexOf("\nasync function handleSoftwareChangePropos
 assert.notEqual(publisherEnd, -1, "publisher function must have a clear end boundary");
 const publisher = worker.slice(publisherStart, publisherEnd);
 
+
+test("self-directed research offers a broader set of distinct empirical angles", () => {
+  const plannerStart = worker.indexOf("async function handleSelfDirectedResearch(db) {");
+  const plannerEnd = worker.indexOf("\nasync function handleAutonomousBrowsingCycle", plannerStart);
+  assert.notEqual(plannerStart, -1, "self-directed research planner must exist");
+  assert.notEqual(plannerEnd, -1, "self-directed research planner must have a clear end boundary");
+  const planner = worker.slice(plannerStart, plannerEnd);
+  assert.match(planner, /Trace whether the lesson's predicted outcomes persist over time/);
+  assert.match(planner, /Compare outcomes across affected groups/);
+  assert.match(planner, /Examine unintended consequences and trade-offs/);
+  assert.match(planner, /Triangulate quantitative outcome studies with qualitative accounts/);
+  assert.match(planner, /priorQuestions\.some\(row =>[\s\S]*normalize\(row\.question\)\.includes\(normalize\(angle\)\)/);
+  assert.match(planner, /twelve research angles before exhaustion/);
+});
+
 test("publisher is disabled without its dedicated secret", () => {
   assert.match(publisher, /env\?\.AREN_GITHUB_TOKEN/);
   assert.match(publisher, /status: "blocked"/);
