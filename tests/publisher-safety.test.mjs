@@ -52,7 +52,7 @@ test("publisher is only invoked from the scheduled autonomous cycle", () => {
 });
 
 test("software review authenticates GitHub API reads when a token is available", () => {
-  assert.ok(worker.includes('githubHeaders.authorization = "Bearer " + String(env?.AREN_GITHUB_TOKEN).trim()'));
+  assert.match(worker, /githubHeaders\.authorization = "Bearer " \+ String\(env\.AREN_GITHUB_TOKEN\)\.trim\(\)/);
 });
 
 test("software review falls back to the public Atom commit feed after a GitHub API error", () => {
