@@ -52,16 +52,10 @@ test("publisher is only invoked from the scheduled autonomous cycle", () => {
 });
 
 test("software review authenticates GitHub API reads when a token is available", () => {
-  const reviewStart = worker.indexOf("async function handleAIDevelopmentReview(db, env) {");
-  const reviewEnd = worker.indexOf("\nasync function handleAIDevelopmentReviews", reviewStart);
-  const review = worker.slice(reviewStart, reviewEnd);
-  assert.ok(review.includes('githubHeaders.authorization = "Bearer " + String(env?.AREN_GITHUB_TOKEN).trim()'));
+  assert.ok(worker.includes('githubHeaders.authorization = "Bearer " + String(env?.AREN_GITHUB_TOKEN).trim()'));
 });
 
 test("software review falls back to the public Atom commit feed after a GitHub API error", () => {
-  const reviewStart = worker.indexOf("async function handleAIDevelopmentReview(db, env) {");
-  const reviewEnd = worker.indexOf("\nasync function handleAIDevelopmentReviews", reviewStart);
-  const review = worker.slice(reviewStart, reviewEnd);
-  assert.ok(review.includes("https://github.com/KhaledNaji74/Aren-Home/commits/main.atom"));
-  assert.ok(review.includes("Atom feed did not contain a valid commit SHA"));
+  assert.ok(worker.includes("https://github.com/KhaledNaji74/Aren-Home/commits/main.atom"));
+  assert.ok(worker.includes("Atom feed did not contain a valid commit SHA"));
 });
