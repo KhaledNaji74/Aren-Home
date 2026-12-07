@@ -127,7 +127,7 @@ test("academic research providers prioritize the current self-directed question"
   const discovery = worker.slice(discoveryStart, discoveryEnd);
   assert.ok(discovery.includes("const searchTerms = [searchTerm, ...topicSearchTerms[researchTopic]];"));
   assert.ok(discovery.includes("const uniqueSearchTerms = [...new Set(searchTerms)].slice(0, 7);"));
-  assert.ok(discovery.includes("const crossrefQuery = uniqueSearchTerms.slice(0, 2).join(\" \");"));
+  assert.ok(discovery.includes("const crossrefQuery = searchTerm;"));
   assert.ok(discovery.includes("for (const openAlexSearchTerm of uniqueSearchTerms.slice(0, 3))"));
   assert.ok(discovery.includes("for (const term of uniqueSearchTerms.slice(0, 2))"));
 });
