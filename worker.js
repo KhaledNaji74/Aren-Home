@@ -4473,7 +4473,10 @@ async function handleAutonomousResearchDiscovery(db) {
       attemptNumber,
       sourcesBefore,
       sourcesBefore,
-      String(error?.message || error)
+      JSON.stringify({
+        strategy_version: "aren-multidisciplinary-v2",
+        error: String(error?.message || error)
+      })
     ).run();
 
     return {
