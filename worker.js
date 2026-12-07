@@ -4932,14 +4932,36 @@ async function handleAutonomousClaimVerification(db, env) {
       confidence
     ).run();
 
+    // Concurrent scheduled cycles can race to record the same cross-check.
+    // When INSERT OR IGNORE loses that race, use the already-persisted assessment
+    // as the source of truth instead of allowing this invocation's model output
+    // to determine the claim status.
+    let recordedAssessment = assessment;
+    let recordedConfidence = confidence;
+    if (!inserted.meta?.changes) {
+      const existing = await db.prepare(`
+        SELECT assessment, confidence
+        FROM research_claim_verifications
+        WHERE claim_id = ? AND source_id = ?
+        LIMIT 1
+      `).bind(selected.claim_id, selected.secondary.source_id).first();
+
+      if (existing) {
+        recordedAssessment = existing.assessment;
+        recordedConfidence = Number(existing.confidence || 1);
+      } else {
+        recordedAssessment = "insufficient";
+      }
+    }
+
     let claimStatus = "pending_verification";
-    if (assessment === "corroborates") {
+    if (recordedAssessment === "corroborates") {
       claimStatus = "verified";
       await db.prepare(`
         UPDATE research_claims SET status = 'verified', confidence = ?
         WHERE id = ? AND status = 'pending_verification'
-      `).bind(confidence, selected.claim_id).run();
-    } else if (assessment === "contradicts") {
+      `).bind(recordedConfidence, selected.claim_id).run();
+    } else if (recordedAssessment === "contradicts") {
       claimStatus = "contested";
       await db.prepare(`
         UPDATE research_claims SET status = 'contested'
