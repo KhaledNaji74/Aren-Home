@@ -103,3 +103,16 @@ test("claim verification uses the persisted cross-check result after an insert r
   assert.match(verifier, /else if \(recordedAssessment === "contradicts"\)/);
   assert.doesNotMatch(verifier, /if \(assessment === "corroborates"\)[\s\S]{0,250}UPDATE research_claims/);
 });
+
+
+test("Aren answers self-improvement questions from actual project capabilities, not generic AI checklists", () => {
+  const talkStart = worker.indexOf("async function handleTalk(db, env, request) {");
+  const talkEnd = worker.indexOf("\nasync function talkPage", talkStart);
+  assert.notEqual(talkStart, -1, "talk handler must exist");
+  assert.notEqual(talkEnd, -1, "talk handler must have a clear end boundary");
+  const talk = worker.slice(talkStart, talkEnd);
+  assert.match(talk, /When asked how you can improve[\s\S]*do not give generic AI-industry checklists/);
+  assert.match(talk, /distinguish what Aren can do through existing scheduled processes from changes that require a code, infrastructure, or human action/);
+  assert.match(talk, /Never imply that conversational feedback automatically retrains the model/);
+  assert.match(talk, /observable result would show each improvement worked/);
+});
