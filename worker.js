@@ -3699,7 +3699,8 @@ async function handleResearchDiscover(db, url) {
       const webCandidates = [...webCandidateMap.values()];
       generalWebProvider.candidates_found = webCandidates.length;
       webCandidates.sort((a, b) => b.score - a.score || b.matched_concept_groups - a.matched_concept_groups);
-      for (const candidate of webCandidates.slice(0, 2)) {
+      // Reserve most per-cycle capacity for scholarly indexes; broad web sources are supplementary.
+      for (const candidate of webCandidates.slice(0, 1)) {
         const checked = validateResearchTarget(candidate.url);
         if (!checked.ok) {
           generalWebProvider.skipped.push({ title: candidate.title, reason: checked.reason });
@@ -3820,7 +3821,8 @@ async function handleResearchDiscover(db, url) {
       const candidates = [...googleCandidates.values()]
         .sort((a, b) => b.score - a.score || b.matched_concept_groups - a.matched_concept_groups);
       googleNewsProvider.candidates_found = candidates.length;
-      for (const candidate of candidates.slice(0, 3)) {
+      // Google News is a fallback lead, not a substitute for academic discovery.
+      for (const candidate of candidates.slice(0, 1)) {
         const checked = validateResearchTarget(candidate.url);
         if (!checked.ok) continue;
         const existing = await db.prepare(
