@@ -3596,7 +3596,7 @@ async function handleResearchDiscover(db, url) {
       skipped: []
     };
     if (saved.length < 3) {
-      const bingTerms = uniqueSearchTerms.slice(0, 3);
+      const bingTerms = [...new Set([searchTerm, ...uniqueSearchTerms])].slice(0, 3);
       const webCandidateMap = new Map();
       for (const webSearchTerm of bingTerms) {
         generalWebProvider.attempted = true;
