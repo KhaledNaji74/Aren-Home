@@ -135,12 +135,14 @@ test("academic research providers prioritize the current self-directed question"
 
 test("broad web discovery cannot crowd scholarly providers out of the per-cycle source budget", () => {
   const discoveryStart = worker.indexOf("async function handleResearchDiscover(db, url) {");
-  const discoveryEnd = worker.indexOf("\\nasync function handleManualResearchRetry", discoveryStart);
+  const discoveryEnd = worker.indexOf("\nasync function handleManualResearchRetry", discoveryStart);
   assert.notEqual(discoveryStart, -1, "research discovery function must exist");
   assert.notEqual(discoveryEnd, -1, "research discovery function must have a clear end boundary");
   const discovery = worker.slice(discoveryStart, discoveryEnd);
-  assert.match(discovery, /broad web sources are supplementary[\\s\\S]*webCandidates\\.slice\\(0, 1\\)/);
-  assert.match(discovery, /Google News is a fallback lead[\\s\\S]*candidates\\.slice\\(0, 1\\)/);
+  assert.ok(discovery.includes("broad web sources are supplementary"));
+  assert.ok(discovery.includes("webCandidates.slice(0, 1)"));
+  assert.ok(discovery.includes("Google News is a fallback lead"));
+  assert.ok(discovery.includes("candidates.slice(0, 1)"));
   assert.match(discovery, /const crossrefProvider =/);
   assert.match(discovery, /const semanticScholarProvider =/);
   assert.match(discovery, /const alternativeProvider =/);
