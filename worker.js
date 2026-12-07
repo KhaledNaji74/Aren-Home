@@ -3874,7 +3874,7 @@ async function handleResearchDiscover(db, url) {
       crossrefProvider.attempted = true;
       try {
         const crossrefUrl = new URL("https://api.crossref.org/works");
-        const crossrefQuery = uniqueSearchTerms.slice(0, 2).join(" ");
+        const crossrefQuery = searchTerm;
         crossrefUrl.search = new URLSearchParams({
           "query.bibliographic": crossrefQuery,
           rows: "12",
