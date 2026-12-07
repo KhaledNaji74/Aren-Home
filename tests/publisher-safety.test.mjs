@@ -147,3 +147,16 @@ test("broad web discovery cannot crowd scholarly providers out of the per-cycle 
   assert.match(discovery, /const semanticScholarProvider =/);
   assert.match(discovery, /const alternativeProvider =/);
 });
+
+
+test("material research strategy upgrades grant existing questions a fresh retry budget", () => {
+  const planningStart = worker.indexOf("async function handleAutonomousResearchDiscovery(db) {");
+  const planningEnd = worker.indexOf("\nasync function handleManualResearchRetry", planningStart);
+  assert.notEqual(planningStart, -1, "autonomous discovery planner must exist");
+  assert.notEqual(planningEnd, -1, "autonomous discovery planner must have a clear end boundary");
+  const planning = worker.slice(planningStart, planningEnd);
+  assert.match(planning, /"strategy_version":"aren-multidisciplinary-v2"/);
+  assert.match(planning, /strategy_version: "aren-multidisciplinary-v2"/);
+  assert.match(planning, /attempt_count\) < 3/);
+  assert.doesNotMatch(planning, /aren-multidisciplinary-v1/);
+});
