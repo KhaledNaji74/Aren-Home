@@ -4367,7 +4367,7 @@ async function handleResearchDiscover(db, url) {
       search_term: searchTerm,
       search_topic: researchTopic,
       search_variants: uniqueSearchTerms,
-      strategy_version: "aren-multidisciplinary-v1",
+      strategy_version: "aren-multidisciplinary-v2",
       provider: "Bing and Google News for web discovery; Crossref, Semantic Scholar, OpenAlex and Europe PMC for scholarly discovery; Wikipedia search used only for discovery leads",
       candidates_found: candidates.length,
       crossref_provider: crossrefProvider,
@@ -4399,7 +4399,7 @@ async function handleAutonomousResearchDiscovery(db) {
     SELECT
       r.id,
       COUNT(DISTINCT s.id) AS source_count,
-      COUNT(DISTINCT CASE WHEN d.details LIKE '%"strategy_version":"aren-multidisciplinary-v1"%' THEN d.id END) AS attempt_count
+      COUNT(DISTINCT CASE WHEN d.details LIKE '%"strategy_version":"aren-multidisciplinary-v2"%' THEN d.id END) AS attempt_count
     FROM research r
     LEFT JOIN research_sources s ON s.research_id = r.id
     LEFT JOIN research_discovery_runs d ON d.research_id = r.id
@@ -4407,7 +4407,7 @@ async function handleAutonomousResearchDiscovery(db) {
       AND r.status IN ('planned', 'new', 'source_collected')
     GROUP BY r.id
     HAVING COUNT(DISTINCT s.id) < 6
-       AND COUNT(DISTINCT CASE WHEN d.details LIKE '%"strategy_version":"aren-multidisciplinary-v1"%' THEN d.id END) < 3
+       AND COUNT(DISTINCT CASE WHEN d.details LIKE '%"strategy_version":"aren-multidisciplinary-v2"%' THEN d.id END) < 3
     -- Give newly queued questions a prompt first attempt instead of
     -- draining months of stale, zero-source records in oldest-first order.
     ORDER BY COUNT(DISTINCT d.id) ASC, r.id DESC
@@ -4419,7 +4419,7 @@ async function handleAutonomousResearchDiscovery(db) {
       status: "No self-directed research question needs discovery or remains within its retry limits.",
       sources_saved: 0,
       retry_limit_per_question: 3,
-      strategy_version: "aren-multidisciplinary-v1",
+      strategy_version: "aren-multidisciplinary-v2",
       source_limit_per_question: 6
     };
   }
@@ -4457,7 +4457,7 @@ async function handleAutonomousResearchDiscovery(db) {
       research_id: researchId,
       attempt_number: attemptNumber,
       retry_limit_per_question: 3,
-      strategy_version: "aren-multidisciplinary-v1",
+      strategy_version: "aren-multidisciplinary-v2",
       sources_before: sourcesBefore,
       sources_after: sourcesAfter,
       triggered_by: "scheduled_autonomous_cycle",
