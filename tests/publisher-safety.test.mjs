@@ -157,6 +157,6 @@ test("material research strategy upgrades grant existing questions a fresh retry
   const planning = worker.slice(planningStart, planningEnd);
   assert.match(planning, /"strategy_version":"aren-multidisciplinary-v2"/);
   assert.match(planning, /strategy_version: "aren-multidisciplinary-v2"/);
-  assert.match(planning, /attempt_count\) < 3/);
+  assert.match(planning, /END\) < 3/);
   assert.doesNotMatch(planning, /aren-multidisciplinary-v1/);
 });
