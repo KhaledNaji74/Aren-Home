@@ -149,6 +149,20 @@ test("broad web discovery cannot crowd scholarly providers out of the per-cycle 
 });
 
 
+test("HTTP and structured research discovery errors are recorded as failed attempts", () => {
+  const discoveryStart = worker.indexOf("async function handleAutonomousResearchDiscovery(db) {");
+  const discoveryEnd = worker.indexOf("\nasync function handleManualResearchRetry", discoveryStart);
+  assert.notEqual(discoveryStart, -1, "autonomous discovery planner must exist");
+  assert.notEqual(discoveryEnd, -1, "autonomous discovery planner must have a clear end boundary");
+  const discovery = worker.slice(discoveryStart, discoveryEnd);
+  assert.match(discovery, /const attemptFailed = !response\.ok[\s\S]*Boolean\(result\?\.error\)/);
+  assert.match(discovery, /const attemptStatus = attemptFailed[\s\S]*"failed"/);
+  assert.match(discovery, /http_status: response\.status/);
+  assert.match(discovery, /attempt_status: attemptStatus/);
+  assert.match(discovery, /attemptStatus,[\s\S]*JSON\.stringify\(recordedDetails\)/);
+});
+
+
 test("failed autonomous research attempts count toward the current strategy retry limit", () => {
   const discoveryStart = worker.indexOf("async function handleAutonomousResearchDiscovery(db) {");
   const discoveryEnd = worker.indexOf("\nasync function handleManualResearchRetry", discoveryStart);
