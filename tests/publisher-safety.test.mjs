@@ -89,3 +89,17 @@ test("general web discovery prioritizes the current self-directed research quest
     "Bing should search the current research question before generic topic queries"
   );
 });
+
+
+test("claim verification uses the persisted cross-check result after an insert race", () => {
+  const verificationStart = worker.indexOf("async function handleAutonomousClaimVerification(db, env) {");
+  const verificationEnd = worker.indexOf("\nasync function handleResearchClaimVerifications", verificationStart);
+  assert.notEqual(verificationStart, -1, "autonomous claim verifier must exist");
+  assert.notEqual(verificationEnd, -1, "claim verifier must have a clear end boundary");
+  const verifier = worker.slice(verificationStart, verificationEnd);
+  assert.match(verifier, /if \(!inserted\.meta\?\.changes\) \{[\s\S]*SELECT assessment, confidence[\s\S]*WHERE claim_id = \? AND source_id = \?/);
+  assert.match(verifier, /recordedAssessment = existing\.assessment/);
+  assert.match(verifier, /if \(recordedAssessment === "corroborates"\)/);
+  assert.match(verifier, /else if \(recordedAssessment === "contradicts"\)/);
+  assert.doesNotMatch(verifier, /if \(assessment === "corroborates"\)[\s\S]{0,250}UPDATE research_claims/);
+});
