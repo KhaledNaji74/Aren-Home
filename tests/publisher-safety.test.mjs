@@ -149,6 +149,16 @@ test("broad web discovery cannot crowd scholarly providers out of the per-cycle 
 });
 
 
+test("failed autonomous research attempts count toward the current strategy retry limit", () => {
+  const discoveryStart = worker.indexOf("async function handleAutonomousResearchDiscovery(db) {");
+  const discoveryEnd = worker.indexOf("\nasync function handleManualResearchRetry", discoveryStart);
+  assert.notEqual(discoveryStart, -1, "autonomous discovery planner must exist");
+  assert.notEqual(discoveryEnd, -1, "autonomous discovery planner must have a clear end boundary");
+  const discovery = worker.slice(discoveryStart, discoveryEnd);
+  assert.match(discovery, /strategy_version: "aren-multidisciplinary-v2",[\s\S]*error: String\(error\?\.message \|\| error\)/);
+  assert.match(discovery, /COUNT\(DISTINCT CASE WHEN d\.details LIKE '%"strategy_version":"aren-multidisciplinary-v2"%' THEN d\.id END\) < 3/);
+});
+
 test("material research strategy upgrades grant existing questions a fresh retry budget", () => {
   const planningStart = worker.indexOf("async function handleAutonomousResearchDiscovery(db) {");
   const planningEnd = worker.indexOf("\nasync function handleManualResearchRetry", planningStart);
