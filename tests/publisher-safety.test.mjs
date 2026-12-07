@@ -106,7 +106,7 @@ test("claim verification uses the persisted cross-check result after an insert r
 
 
 test("Aren answers self-improvement questions from actual project capabilities, not generic AI checklists", () => {
-  const talkStart = worker.indexOf("async function handleTalk(db, env, request) {");
+  const talkStart = worker.indexOf("async function handleTalk(request, env, db) {");
   const talkEnd = worker.indexOf("\nasync function talkPage", talkStart);
   assert.notEqual(talkStart, -1, "talk handler must exist");
   assert.notEqual(talkEnd, -1, "talk handler must have a clear end boundary");
