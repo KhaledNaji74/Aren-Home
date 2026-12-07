@@ -76,3 +76,16 @@ test("software review falls back to the public Atom commit feed after a GitHub A
   assert.ok(worker.includes("https://github.com/KhaledNaji74/Aren-Home/commits/main.atom"));
   assert.ok(worker.includes("Atom feed did not contain a valid commit SHA"));
 });
+
+
+test("general web discovery prioritizes the current self-directed research question", () => {
+  const discoveryStart = worker.indexOf("async function handleResearchDiscover(db, url) {");
+  const discoveryEnd = worker.indexOf("\nasync function handleManualResearchRetry", discoveryStart);
+  assert.notEqual(discoveryStart, -1, "research discovery function must exist");
+  assert.notEqual(discoveryEnd, -1, "research discovery function must have a clear end boundary");
+  const discovery = worker.slice(discoveryStart, discoveryEnd);
+  assert.ok(
+    discovery.includes("const bingTerms = [...new Set([searchTerm, ...uniqueSearchTerms])].slice(0, 3);"),
+    "Bing should search the current research question before generic topic queries"
+  );
+});
