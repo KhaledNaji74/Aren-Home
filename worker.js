@@ -3521,7 +3521,10 @@ async function handleResearchDiscover(db, url) {
       "knowledge retention continual machine learning"
     ]
   };
-  const searchTerms = [...topicSearchTerms[researchTopic], searchTerm];
+  // Put the active self-directed question first so academic providers (OpenAlex,
+  // Crossref, and Semantic Scholar) search Aren's actual research target before
+  // falling back to broader topic coverage.
+  const searchTerms = [searchTerm, ...topicSearchTerms[researchTopic]];
   const uniqueSearchTerms = [...new Set(searchTerms)].slice(0, 7);
 
   try {

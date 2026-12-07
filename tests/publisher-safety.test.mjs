@@ -116,3 +116,18 @@ test("Aren answers self-improvement questions from actual project capabilities, 
   assert.match(talk, /Never imply that conversational feedback automatically retrains the model/);
   assert.match(talk, /observable result would show each improvement worked/);
 });
+
+
+
+test("academic research providers prioritize the current self-directed question", () => {
+  const discoveryStart = worker.indexOf("async function handleResearchDiscover(db, url) {");
+  const discoveryEnd = worker.indexOf("\nasync function handleManualResearchRetry", discoveryStart);
+  assert.notEqual(discoveryStart, -1, "research discovery function must exist");
+  assert.notEqual(discoveryEnd, -1, "research discovery function must have a clear end boundary");
+  const discovery = worker.slice(discoveryStart, discoveryEnd);
+  assert.ok(discovery.includes("const searchTerms = [searchTerm, ...topicSearchTerms[researchTopic]];"));
+  assert.ok(discovery.includes("const uniqueSearchTerms = [...new Set(searchTerms)].slice(0, 7);"));
+  assert.ok(discovery.includes("const crossrefQuery = uniqueSearchTerms.slice(0, 2).join(\" \");"));
+  assert.ok(discovery.includes("for (const openAlexSearchTerm of uniqueSearchTerms.slice(0, 3))"));
+  assert.ok(discovery.includes("for (const term of uniqueSearchTerms.slice(0, 2))"));
+});
