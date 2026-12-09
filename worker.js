@@ -2378,6 +2378,7 @@ async function handleAutonomousBrowsingCycle(db, env, currentRunId) {
   const evidenceAssessment = await handleAutonomousEvidenceAssessment(db, env);
   const claimQueue = await handleQueueResearchAssessmentClaims(db);
   const claimVerification = await handleAutonomousClaimVerification(db, env);
+  const verifiedEvidence = await handleAutonomousVerifiedEvidence(db);
 
   const saved = Number(discovery.sources_saved || discovery.sources_added || 0);
   const result = {
@@ -2391,11 +2392,13 @@ async function handleAutonomousBrowsingCycle(db, env, currentRunId) {
     evidence_assessment: evidenceAssessment,
     claim_queue: claimQueue,
     claim_verification: claimVerification,
+    verified_research_evidence: verifiedEvidence,
     sources_saved_this_cycle: saved,
     safeguards: {
       collected_sources_remain_unverified_until_assessed: true,
-      principles_changed: false,
-      lessons_changed_by_discovery: false
+      lesson_evidence_requires_independent_corroboration: true,
+      unverified_discovery_changes_lessons: false,
+      principles_changed: false
     }
   };
 
@@ -2431,6 +2434,7 @@ async function handleAutonomousCycle(db, env) {
   const researchEvidenceAssessment = await handleAutonomousEvidenceAssessment(db, env);
   const researchAssessmentClaimQueue = await handleQueueResearchAssessmentClaims(db);
   const researchClaimVerification = await handleAutonomousClaimVerification(db, env);
+  const verifiedResearchEvidence = await handleAutonomousVerifiedEvidence(db);
 
   const developmentResponse = await handleExecuteDevelopment(db);
   const development = await developmentResponse.json();
@@ -2445,6 +2449,7 @@ async function handleAutonomousCycle(db, env) {
     research_evidence_assessment: researchEvidenceAssessment,
     research_assessment_claim_queue: researchAssessmentClaimQueue,
     research_claim_verification: researchClaimVerification,
+    verified_research_evidence: verifiedResearchEvidence,
     development
   };
 
@@ -5015,6 +5020,210 @@ async function handleAutonomousClaimVerification(db, env) {
       error: String(error?.message || error).slice(0, 1000)
     };
   }
+}
+
+
+async function handleAutonomousVerifiedEvidence(db) {
+  // Only a claim already marked verified by an independent corroborating
+  // study can enter lesson evidence. Preliminary assessments never qualify.
+  const candidate = await db.prepare(`
+    SELECT c.id AS claim_id, c.research_id, c.claim,
+           a.lesson_id, a.assessment AS primary_assessment,
+           a.evidence_excerpt AS primary_excerpt,
+           a.confidence AS primary_confidence,
+           ps.source_url AS primary_url,
+           v.evidence_excerpt AS corroborating_excerpt,
+           v.confidence AS corroborating_confidence,
+           vs.source_url AS corroborating_url
+    FROM research_claims c
+    INNER JOIN research_source_assessments a
+      ON a.id = c.source_assessment_id
+    INNER JOIN research_sources ps
+      ON ps.id = a.source_id
+    INNER JOIN research_claim_verifications v
+      ON v.claim_id = c.id
+    INNER JOIN research_sources vs
+      ON vs.id = v.source_id
+    INNER JOIN memories m
+      ON m.id = a.lesson_id
+    WHERE c.status = 'verified'
+      AND a.assessment IN ('supports', 'challenges')
+      AND a.evidence_excerpt IS NOT NULL
+      AND v.assessment = 'corroborates'
+      AND v.evidence_excerpt IS NOT NULL
+      AND m.type = 'lesson'
+      AND NOT EXISTS (
+        SELECT 1 FROM research_evidence e
+        WHERE e.claim_id = c.id
+          AND e.lesson_id = a.lesson_id
+      )
+    ORDER BY c.id ASC, v.id ASC
+    LIMIT 1
+  `).first();
+
+  if (!candidate) {
+    return {
+      status: "waiting",
+      reason: "No independently corroborated claim is ready for lesson evidence.",
+      evidence_added: 0,
+      lesson_changed: false,
+      principle_changed: false
+    };
+  }
+
+  const assessment =
+    candidate.primary_assessment === "supports" ? "evidence" : "challenge";
+  const evidence = [
+    "Primary source excerpt: " + candidate.primary_excerpt,
+    "Independent corroborating excerpt: " + candidate.corroborating_excerpt,
+    "Primary source: " + candidate.primary_url,
+    "Corroborating source: " + candidate.corroborating_url
+  ].join("\n");
+  const lesson = await getMemoryById(db, candidate.lesson_id);
+  if (!lesson || lesson.type !== "lesson") {
+    return {
+      status: "skipped",
+      reason: "The verified claim's target lesson no longer exists.",
+      claim_id: candidate.claim_id,
+      evidence_added: 0,
+      lesson_changed: false
+    };
+  }
+
+  const relevance = relevanceScore(
+    cleanText(candidate.claim + " " + evidence),
+    lesson
+  );
+  if (relevance < 0.30) {
+    return {
+      status: "held_for_relevance",
+      reason: "Independent corroboration exists, but the combined claim and excerpts do not meet the lesson relevance threshold.",
+      claim_id: candidate.claim_id,
+      lesson_id: candidate.lesson_id,
+      relevance,
+      evidence_added: 0,
+      lesson_changed: false,
+      principle_changed: false
+    };
+  }
+
+  const confidence = Math.max(1, Math.min(
+    5,
+    Math.min(
+      Number(candidate.primary_confidence || 1),
+      Number(candidate.corroborating_confidence || 1)
+    )
+  ));
+  const strength = Number(
+    Math.min(1, relevance * (0.5 + confidence * 0.1)).toFixed(6)
+  );
+
+  // The INSERT ... SELECT guard makes promotion idempotent across scheduled
+  // cycles: the same verified claim cannot be counted twice for one lesson.
+  const inserted = await db.prepare(`
+    INSERT INTO research_evidence
+      (research_id, claim_id, lesson_id, evidence, assessment, relevance, strength, confidence)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?
+    WHERE NOT EXISTS (
+      SELECT 1 FROM research_evidence
+      WHERE claim_id = ? AND lesson_id = ?
+    )
+  `).bind(
+    candidate.research_id,
+    candidate.claim_id,
+    candidate.lesson_id,
+    evidence,
+    assessment,
+    relevance,
+    strength,
+    confidence,
+    candidate.claim_id,
+    candidate.lesson_id
+  ).run();
+
+  if (!inserted.meta?.changes) {
+    return {
+      status: "already_recorded",
+      claim_id: candidate.claim_id,
+      lesson_id: candidate.lesson_id,
+      evidence_added: 0,
+      lesson_changed: false,
+      principle_changed: false
+    };
+  }
+
+  const current = await getMemoryById(db, candidate.lesson_id);
+  if (!current) {
+    return {
+      status: "recorded_lesson_missing",
+      claim_id: candidate.claim_id,
+      evidence_id: inserted.meta?.last_row_id || null,
+      evidence_added: 1,
+      lesson_changed: false,
+      principle_changed: false
+    };
+  }
+
+  const evidenceCount = Number(current.evidence_count || 0) +
+    (assessment === "evidence" ? 1 : 0);
+  const challengedCount = Number(current.challenged_count || 0) +
+    (assessment === "challenge" ? 1 : 0);
+  let maturity = current.maturity || "new";
+
+  if (challengedCount >= 2 && challengedCount >= evidenceCount) {
+    maturity = "questioned";
+  } else if (evidenceCount >= 3 && challengedCount === 0) {
+    maturity = "mature";
+  } else if (evidenceCount >= 1 || challengedCount >= 1) {
+    maturity = "tested";
+  }
+
+  await db.prepare(`
+    UPDATE memories
+    SET evidence_count = ?, challenged_count = ?, maturity = ?
+    WHERE id = ?
+  `).bind(
+    evidenceCount,
+    challengedCount,
+    maturity,
+    candidate.lesson_id
+  ).run();
+
+  await db.prepare(`
+    INSERT INTO memory_history
+      (memory_id, event, details, created)
+    VALUES (?, 'research_evidence', ?, CURRENT_TIMESTAMP)
+  `).bind(
+    candidate.lesson_id,
+    JSON.stringify({
+      research_id: candidate.research_id,
+      claim_id: candidate.claim_id,
+      assessment,
+      relevance,
+      strength,
+      confidence,
+      independent_corroboration: true
+    })
+  ).run();
+
+  return {
+    status: "verified_research_evidence_added",
+    claim_id: candidate.claim_id,
+    research_id: candidate.research_id,
+    lesson_id: candidate.lesson_id,
+    evidence_id: inserted.meta?.last_row_id || null,
+    assessment,
+    relevance,
+    strength,
+    confidence,
+    evidence_count: evidenceCount,
+    challenged_count: challengedCount,
+    maturity,
+    evidence_added: 1,
+    lesson_changed: true,
+    principle_changed: false,
+    rule: "Only independently corroborated claims with exact excerpts from both sources can update lesson evidence. Principles are never changed automatically."
+  };
 }
 
 async function handleResearchClaimVerifications(db, url) {

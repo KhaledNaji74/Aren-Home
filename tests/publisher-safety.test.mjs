@@ -184,3 +184,41 @@ test("material research strategy upgrades grant existing questions a fresh retry
   assert.match(planning, /END\) < 3/);
   assert.doesNotMatch(planning, /aren-multidisciplinary-v1/);
 });
+
+
+test("only independently corroborated research can become autonomous lesson evidence", () => {
+  const start = worker.indexOf("async function handleAutonomousVerifiedEvidence(db) {");
+  const end = worker.indexOf("\nasync function handleResearchClaimVerifications", start);
+  assert.notEqual(start, -1, "autonomous verified-evidence promotion must exist");
+  assert.notEqual(end, -1, "verified-evidence promotion must have a clear end boundary");
+  const promotion = worker.slice(start, end);
+  assert.match(promotion, /c\.status = 'verified'/);
+  assert.match(promotion, /v\.assessment = 'corroborates'/);
+  assert.match(promotion, /a\.assessment IN \('supports', 'challenges'\)/);
+  assert.match(promotion, /v\.evidence_excerpt IS NOT NULL/);
+  assert.match(promotion, /NOT EXISTS \([\s\S]*FROM research_evidence e[\s\S]*e\.claim_id = c\.id/);
+  assert.match(promotion, /Primary source excerpt:/);
+  assert.match(promotion, /Independent corroborating excerpt:/);
+  assert.match(promotion, /relevance < 0\.30/);
+  assert.match(promotion, /INSERT INTO research_evidence[\s\S]*WHERE NOT EXISTS/);
+  assert.match(promotion, /UPDATE memories[\s\S]*evidence_count = \?, challenged_count = \?, maturity = \?/);
+  assert.match(promotion, /principle_changed: false/);
+});
+
+test("both autonomous research cycles run verified-evidence promotion after claim verification", () => {
+  const browsingStart = worker.indexOf("async function handleAutonomousBrowsingCycle");
+  const browsingEnd = worker.indexOf("\nasync function handleAutonomousCycle", browsingStart);
+  const fullStart = browsingEnd;
+  const fullEnd = worker.indexOf("\nasync function handleDevelopment", fullStart);
+  assert.notEqual(browsingStart, -1);
+  assert.notEqual(browsingEnd, -1);
+  assert.notEqual(fullEnd, -1);
+  const browsing = worker.slice(browsingStart, browsingEnd);
+  const full = worker.slice(fullStart, fullEnd);
+  assert.match(browsing, /await handleAutonomousClaimVerification\(db, env\);[\s\S]*await handleAutonomousVerifiedEvidence\(db\)/);
+  assert.match(browsing, /verified_research_evidence: verifiedEvidence/);
+  assert.match(full, /await handleAutonomousClaimVerification\(db, env\);[\s\S]*await handleAutonomousVerifiedEvidence\(db\)/);
+  assert.match(full, /verified_research_evidence: verifiedResearchEvidence/);
+  assert.match(browsing, /lesson_evidence_requires_independent_corroboration: true/);
+  assert.match(browsing, /principles_changed: false/);
+});
