@@ -4438,6 +4438,19 @@ async function handleAutonomousResearchDiscovery(db) {
       "SELECT COUNT(*) AS count FROM research_sources WHERE research_id = ?"
     ).bind(researchId).first();
     const sourcesAfter = Number(sourcesAfterResult?.count || 0);
+    // A structured error response (for example HTTP 422) is a failed attempt,
+    // not a successful search that simply found no new sources.
+    const attemptFailed = !response.ok
+      || Boolean(result?.error)
+      || /failed|unavailable/i.test(String(result?.status || ""));
+    const attemptStatus = attemptFailed
+      ? "failed"
+      : sourcesAfter > sourcesBefore ? "sources_added" : "no_new_sources";
+    const recordedDetails = {
+      ...result,
+      http_status: response.status,
+      response_ok: response.ok
+    };
 
     await db.prepare(`
       INSERT INTO research_discovery_runs
@@ -4448,14 +4461,16 @@ async function handleAutonomousResearchDiscovery(db) {
       attemptNumber,
       sourcesBefore,
       sourcesAfter,
-      sourcesAfter > sourcesBefore ? "sources_added" : "no_new_sources",
-      JSON.stringify(result)
+      attemptStatus,
+      JSON.stringify(recordedDetails)
     ).run();
 
     return {
       ...result,
       research_id: researchId,
       attempt_number: attemptNumber,
+      attempt_status: attemptStatus,
+      http_status: response.status,
       retry_limit_per_question: 3,
       strategy_version: "aren-multidisciplinary-v2",
       sources_before: sourcesBefore,
