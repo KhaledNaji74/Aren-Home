@@ -7377,9 +7377,12 @@ async function handleOnDemandTalkResearch(db, env, message) {
       reason: null
     };
     try {
+      // Call the shared retrieval handler directly. A self-fetch through a
+      // hard-coded workers.dev hostname can fail DNS/routing even when the
+      // public Worker is healthy, preventing every publisher page from saving.
       const savedResponse = await handleResearchUrl(
         db,
-        new URL("https://aren-home.workers.dev/research-url?research_id=" + researchId + "&url=" + encodeURIComponent(candidate.url))
+        new URL("https://internal.invalid/research-url?research_id=" + researchId + "&url=" + encodeURIComponent(candidate.url))
       );
       attempt.http_status = savedResponse.status;
       const saved = await savedResponse.json();
