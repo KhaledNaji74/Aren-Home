@@ -281,7 +281,7 @@ test("on-demand web search rejects irrelevant login pages and retries with the u
   assert.match(research, /looksLikeLogin/);
   assert.match(research, /rejected_irrelevant/);
   assert.match(research, /wordOverlap\(topicText, candidateText\)/);
-  assert.match(research, /if \(candidates.length >= 2\) break/);
+  assert.match(research, /candidates.length >= 2 && \(!latestIntent \|\| hasDatedOfficialCandidate\)/);
   assert.match(research, /no relevant public results after the original query and one focused retry/);
 });
 
