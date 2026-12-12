@@ -261,5 +261,10 @@ test("latest on-demand research adds current-year freshness terms and rejects st
   assert.ok(research.includes("official_domain: official"));
   assert.ok(research.includes("candidates.sort"));
   assert.ok(research.includes("publication_date_unknown"));
-  assert.ok(research.includes("never call an answer the latest when candidate dates are missing or stale"));
+  const talkStart = worker.indexOf("async function handleTalk(request, env, db) {");
+  const talkEnd = worker.indexOf("\nfunction talkPage()", talkStart);
+  assert.notEqual(talkStart, -1);
+  assert.notEqual(talkEnd, -1);
+  const talk = worker.slice(talkStart, talkEnd);
+  assert.ok(talk.includes("never call an answer the latest when candidate dates are missing or stale"));
 });
