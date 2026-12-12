@@ -7559,8 +7559,24 @@ async function handleTalk(request, env, db) {
       temperature: 0.45
     });
 
-    const reply = typeof response?.response === "string" ? response.response.trim() : "";
+    let reply = typeof response?.response === "string" ? response.response.trim() : "";
     if (!reply) throw new Error("The model returned an empty reply.");
+
+    // Fail closed on latest-fact requests unless a recent dated official result
+    // was also retrieved as a page. Search snippets alone cannot support a
+    // definitive answer, even if the language model produces a confident one.
+    const latestFactRequest = /\b(latest|most recent(?:ly)?|current|newest|last completed|most recently completed)\\b/i.test(message)
+      && /\b(search|web|season|winner|won|champion|standings|result)\\b/i.test(message);
+    const currentResearchTime = Date.now();
+    const latestAnswerHasOfficialPage = (webResearch.search_candidates || []).some(candidate => {
+      if (!candidate.official_domain || !candidate.published_at || candidate.publication_date_unknown) return false;
+      const publishedTime = Date.parse(candidate.published_at);
+      if (!Number.isFinite(publishedTime) || publishedTime > currentResearchTime || currentResearchTime - publishedTime > 548 * 86400000) return false;
+      return (webResearch.sources || []).some(source => source.url === candidate.url);
+    });
+    if (latestFactRequest && !latestAnswerHasOfficialPage) {
+      reply = "I can't verify the latest result from the sources retrieved in this search. I found no recent, dated official page that I could retrieve, so I won't substitute an older season or an undated search snippet. The search diagnostics below show which providers responded and where retrieval failed.";
+    }
 
     await db.prepare(`
       INSERT INTO talk_messages (session_id, role, content)
