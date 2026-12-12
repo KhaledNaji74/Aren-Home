@@ -307,3 +307,15 @@ test("on-demand web research diagnostics expose provider queries, rejected resul
   assert.match(worker, /publication date unknown/);
   assert.match(worker, /irrelevant rejected:/);
 });
+
+
+test("on-demand web research recognizes natural-language latest-season requests", () => {
+  const researchStart = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
+  const researchEnd = worker.indexOf("\nasync function handleTalk", researchStart);
+  assert.notEqual(researchStart, -1, "on-demand research function must exist");
+  assert.notEqual(researchEnd, -1, "on-demand research function must have a clear end boundary");
+  const research = worker.slice(researchStart, researchEnd);
+  assert.ok(research.includes("most recent(?:ly)?"));
+  assert.match(research, /const currentYear = new Date\(\)\.getUTCFullYear\(\)/);
+  assert.match(research, /originalQuestion \+ " " \+ currentYear \+ " official source"/);
+});
