@@ -7312,12 +7312,18 @@ async function handleOnDemandTalkResearch(db, env, message) {
           const bTime = b.published_at ? Date.parse(b.published_at) : 0;
           return bTime - aTime;
         });
-        if (candidates.length >= 2) break;
+        const hasDatedOfficialCandidate = candidates.some(candidate =>
+          candidate.official_domain && candidate.published_at && !candidate.publication_date_unknown
+        );
+        if (candidates.length >= 2 && (!latestIntent || hasDatedOfficialCandidate)) break;
       } catch (error) {
         diagnostic.error = String(error?.message || error).slice(0, 180);
       }
     }
-    if (candidates.length >= 2) break;
+    const hasDatedOfficialCandidate = candidates.some(candidate =>
+      candidate.official_domain && candidate.published_at && !candidate.publication_date_unknown
+    );
+    if (candidates.length >= 2 && (!latestIntent || hasDatedOfficialCandidate)) break;
   }
 
   if (!candidates.length) return { attempted: true, query, providers, search_candidates: [], reason: "Search providers returned no relevant public results after the original query and one focused retry. Irrelevant or account/sign-in pages were rejected; no source was saved.", sources: [] };
