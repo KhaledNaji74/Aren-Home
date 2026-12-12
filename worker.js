@@ -7253,8 +7253,8 @@ async function handleOnDemandTalkResearch(db, env, message) {
         const body = (await response.text()).slice(0, 180000);
         let items;
         if (provider.format === "html") {
-          items = [...body.matchAll(/<a\\b([^>]*\\bclass=["'][^"']*result__a[^"']*["'][^>]*)>([\\s\\S]*?)<\\/a>/gi)].map(match => {
-            const href = (match[1].match(/\\bhref=["']([^"']+)["']/i) || [])[1] || "";
+          items = [...body.matchAll(/<a\b([^>]*\bclass=["'][^"']*result__a[^"']*["'][^>]*)>([\s\S]*?)<\/a>/gi)].map(match => {
+            const href = (match[1].match(/\bhref=["']([^"']+)["']/i) || [])[1] || "";
             let link = decodeXml(href);
             try {
               const parsed = new URL(link, "https://html.duckduckgo.com");
@@ -7262,19 +7262,19 @@ async function handleOnDemandTalkResearch(db, env, message) {
               if (redirected) link = redirected;
             } catch (_) {}
             const context = body.slice(match.index, match.index + 4200);
-            const snippetMatch = context.match(/<[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>([\\s\\S]*?)<\\/[^>]+>/i);
-            const dateMatch = context.match(/<[^>]*class=["'][^"']*(?:result__timestamp|result__extras__url)[^"']*["'][^>]*>([\\s\\S]*?)<\\//i);
+            const snippetMatch = context.match(/<[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i);
+            const dateMatch = context.match(/<[^>]*class=["'][^"']*(?:result__timestamp|result__extras__url)[^"']*["'][^>]*>([\s\S]*?)<\//i);
             const strip = value => decodeXml(String(value || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " "));
             return { title: strip(match[2]), link, description: strip(snippetMatch?.[1] || "").slice(0, 700), publishedText: strip(dateMatch?.[1] || "") };
           }).filter(item => item.title && item.link);
         } else {
-          items = [...body.matchAll(/<item\\b[^>]*>([\\s\\S]*?)<\\/item>/gi)].map(match => {
+          items = [...body.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)].map(match => {
             const block = match[1];
             return {
-              title: decodeXml((block.match(/<title>([\\s\\S]*?)<\\/title>/i) || [])[1]),
-              link: decodeXml((block.match(/<link>([\\s\\S]*?)<\\/link>/i) || [])[1]),
-              description: decodeXml((block.match(/<description>([\\s\\S]*?)<\\/description>/i) || [])[1]).replace(/<[^>]*>/g, " ").slice(0, 700),
-              publishedText: decodeXml((block.match(/<pubDate>([\\s\\S]*?)<\\/pubDate>/i) || [])[1])
+              title: decodeXml((block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1]),
+              link: decodeXml((block.match(/<link>([\s\S]*?)<\/link>/i) || [])[1]),
+              description: decodeXml((block.match(/<description>([\s\S]*?)<\/description>/i) || [])[1]).replace(/<[^>]*>/g, " ").slice(0, 700),
+              publishedText: decodeXml((block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1])
             };
           });
         }
@@ -7288,20 +7288,20 @@ async function handleOnDemandTalkResearch(db, env, message) {
           if (!title || !link) continue;
           const checked = validateResearchTarget(link);
           if (!checked.ok || candidates.some(existing => existing.url === checked.url.toString())) continue;
-          const host = checked.url.hostname.toLowerCase().replace(/^www\\./, "");
+          const host = checked.url.hostname.toLowerCase().replace(/^www\./, "");
           const candidateText = cleanText(title + " " + description + " " + host);
           const topicText = cleanText(originalQuestion + " " + baseQuery);
           const overlap = wordOverlap(topicText, candidateText);
           const topicConcepts = conceptMatches(topicText);
           const candidateConcepts = conceptMatches(candidateText);
           const conceptMatch = topicConcepts.some(concept => candidateConcepts.includes(concept));
-          const isAccountHost = /(^|\\.)(microsoft\\.com|outlook\\.com|live\\.com|office\\.com|mysignins\\.microsoftonline\\.com)$/.test(host);
-          const looksLikeLogin = /\\b(sign[ -]?in|log[ -]?in|account|mailbox|office 365)\\b/i.test(title + " " + checked.url.pathname);
+          const isAccountHost = /(^|\.)(microsoft\.com|outlook\.com|live\.com|office\.com|mysignins\.microsoftonline\.com)$/.test(host);
+          const looksLikeLogin = /\b(sign[ -]?in|log[ -]?in|account|mailbox|office 365)\b/i.test(title + " " + checked.url.pathname);
           if (isAccountHost || (looksLikeLogin && overlap < 0.12) || (overlap < 0.06 && !conceptMatch)) {
             diagnostic.rejected_irrelevant++;
             continue;
           }
-          const official = /(^|\\.)(laliga|rfef|fcbarcelona|realmadrid|uefa|fifa)\\.(com|es|org|net)$/.test(host);
+          const official = /(^|\.)(laliga|rfef|fcbarcelona|realmadrid|uefa|fifa)\.(com|es|org|net)$/.test(host);
           const ageDays = publishedAtIso ? (Date.now() - Date.parse(publishedAtIso)) / 86400000 : null;
           if (latestIntent && ageDays !== null && ageDays > 548) continue;
           candidates.push({ title, url: checked.url.toString(), description, provider: provider.name, published_at: publishedAtIso, publication_date_unknown: !publishedAtIso, official_domain: official });
