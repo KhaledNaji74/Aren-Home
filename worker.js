@@ -7204,6 +7204,13 @@ async function handleOnDemandTalkResearch(db, env, message) {
   const query = (latestIntent
     ? cleanText(baseQuery + " latest " + currentYear + " official source publication date")
     : baseQuery).slice(0, 180);
+  // Retry with the user's own wording if the model-generated search phrase is noisy.
+  const searchQueryVariants = [...new Set([
+    query,
+    latestIntent
+      ? cleanText(originalQuestion + " " + currentYear + " official source")
+      : cleanText(originalQuestion + " official source")
+  ].map(value => value.slice(0, 180)).filter(Boolean))];
 
   const decodeXml = value => String(value || "")
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
@@ -7214,23 +7221,25 @@ async function handleOnDemandTalkResearch(db, env, message) {
   const providers = [];
   let candidates = [];
   const searchEndpoints = [
-    { name: "Bing Web Search RSS", url: () => {
+    { name: "Bing Web Search RSS", url: searchQuery => {
       const target = new URL("https://www.bing.com/search");
-      target.search = new URLSearchParams({ q: query, format: "rss", setlang: "en-US", mkt: "en-US" }).toString();
+      target.search = new URLSearchParams({ q: searchQuery, format: "rss", setlang: "en-US", mkt: "en-US" }).toString();
       return target.toString();
     }},
-    { name: "Google News RSS", url: () => {
+    { name: "Google News RSS", url: searchQuery => {
       const target = new URL("https://news.google.com/rss/search");
-      target.search = new URLSearchParams({ q: query, hl: "en-US", gl: "US", ceid: "US:en" }).toString();
+      target.search = new URLSearchParams({ q: searchQuery, hl: "en-US", gl: "US", ceid: "US:en" }).toString();
       return target.toString();
     }}
   ];
 
-  for (const provider of searchEndpoints) {
-    const diagnostic = { name: provider.name, attempted: true, http_status: null, results_found: 0, error: null };
+  // Try the model query first, then one focused retry from the original question.
+  for (const searchQuery of searchQueryVariants) {
+    for (const provider of searchEndpoints) {
+    const diagnostic = { name: provider.name, query: searchQuery, attempted: true, http_status: null, results_found: 0, rejected_irrelevant: 0, error: null };
     providers.push(diagnostic);
     try {
-      const response = await fetch(provider.url(), {
+      const response = await fetch(provider.url(searchQuery), {
         headers: { "accept": "application/rss+xml, application/xml, text/xml;q=0.9", "user-agent": "Mozilla/5.0 (compatible; Aren-Home/1.0)" },
         signal: AbortSignal.timeout(8000)
       });
@@ -7251,6 +7260,18 @@ async function handleOnDemandTalkResearch(db, env, message) {
         const checked = validateResearchTarget(link);
         if (!checked.ok || candidates.some(item => item.url === checked.url.toString())) continue;
         const host = checked.url.hostname.toLowerCase().replace(/^www\./, "");
+        const candidateText = cleanText(title + " " + description + " " + host);
+        const topicText = cleanText(originalQuestion + " " + baseQuery);
+        const overlap = wordOverlap(topicText, candidateText);
+        const topicConcepts = conceptMatches(topicText);
+        const candidateConcepts = conceptMatches(candidateText);
+        const conceptMatch = topicConcepts.some(concept => candidateConcepts.includes(concept));
+        const isAccountHost = /(^|\.)(microsoft\.com|outlook\.com|live\.com|office\.com|mysignins\.microsoftonline\.com)$/.test(host);
+        const looksLikeLogin = /\b(sign[ -]?in|log[ -]?in|account|mailbox|office 365)\b/i.test(title + " " + checked.url.pathname);
+        if (isAccountHost || (looksLikeLogin && overlap < 0.12) || (overlap < 0.06 && !conceptMatch)) {
+          diagnostic.rejected_irrelevant++;
+          continue;
+        }
         const official = /(^|\.)(laliga|fcbarcelona|realmadrid|uefa|fifa)\.(com|org|net)$/.test(host);
         const ageDays = publishedAtIso ? (Date.now() - Date.parse(publishedAtIso)) / 86400000 : null;
         if (latestIntent && ageDays !== null && ageDays > 548) continue;
@@ -7266,9 +7287,11 @@ async function handleOnDemandTalkResearch(db, env, message) {
     } catch (error) {
       diagnostic.error = String(error?.message || error).slice(0, 180);
     }
+    }
+    if (candidates.length >= 2) break;
   }
 
-  if (!candidates.length) return { attempted: true, query, providers, search_candidates: [], reason: "Search providers returned no usable public results. No source was saved.", sources: [] };
+  if (!candidates.length) return { attempted: true, query, providers, search_candidates: [], reason: "Search providers returned no relevant public results after the original query and one focused retry. Irrelevant or account/sign-in pages were rejected; no source was saved.", sources: [] };
 
   const inserted = await db.prepare(
     "INSERT INTO research (question, status, research_kind) VALUES (?, 'planned', 'conversation')"
