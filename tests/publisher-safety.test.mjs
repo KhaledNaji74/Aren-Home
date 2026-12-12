@@ -246,3 +246,25 @@ test("talk exposes preliminary candidates and instructs Aren to label them unver
   assert.match(talk, /preliminary, unverified snippets/);
   assert.match(talk, /cite the candidate URLs/);
 });
+
+
+test("latest on-demand research adds current-year freshness terms and rejects stale dated results", () => {
+  const start = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
+  const end = worker.indexOf("\nasync function handleTalk", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const research = worker.slice(start, end);
+  assert.ok(research.includes("const latestIntent ="));
+  assert.ok(research.includes('latest " + currentYear + " official source publication date'));
+  assert.ok(research.includes("const publishedAtIso ="));
+  assert.ok(research.includes("ageDays > 548"));
+  assert.ok(research.includes("official_domain: official"));
+  assert.ok(research.includes("candidates.sort"));
+  assert.ok(research.includes("publication_date_unknown"));
+  const talkStart = worker.indexOf("async function handleTalk(request, env, db) {");
+  const talkEnd = worker.indexOf("\nfunction talkPage()", talkStart);
+  assert.notEqual(talkStart, -1);
+  assert.notEqual(talkEnd, -1);
+  const talk = worker.slice(talkStart, talkEnd);
+  assert.ok(talk.includes("never call an answer the latest when candidate dates are missing or stale"));
+});
