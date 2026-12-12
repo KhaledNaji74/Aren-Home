@@ -7171,7 +7171,7 @@ async function handleOnDemandTalkResearch(db, env, message) {
   const originalQuestion = String(message || "").slice(0, 2500);
   // An explicit request to search is authoritative. The AI classifier may refine
   // the query, but it must never silently cancel a user's direct browse request.
-  const explicitSearchIntent = /\\b(search|browse|look\\s+up|research|find\\s+(?:current\\s+)?(?:sources|information)|check\\s+(?:online|the\\s+web)|web\\s+search)\\b/i.test(originalQuestion);
+  const explicitSearchIntent = /\b(search|browse|look\\s+up|research|find\\s+(?:current\\s+)?(?:sources|information)|check\\s+(?:online|the\\s+web)|web\\s+search)\b/i.test(originalQuestion);
   const canClassify = Boolean(env?.AI && typeof env.AI.run === "function");
 
   let decision = explicitSearchIntent
@@ -7213,7 +7213,7 @@ async function handleOnDemandTalkResearch(db, env, message) {
     return { ...empty, reason: "Workers AI is unavailable and no explicit web-search request was detected." };
   }
 
-  const latestIntent = /\\b(latest|most recent(?:ly)?|current|newest|last completed|who won|champion|champions)\\b/i.test(originalQuestion);
+  const latestIntent = /\b(latest|most recent(?:ly)?|current|newest|last completed|who won|champion|champions)\b/i.test(originalQuestion);
   const baseQuery = cleanText(decision?.query).slice(0, 140);
   if (decision?.search !== true || !baseQuery) {
     return { ...empty, reason: cleanText(decision?.reason, empty.reason).slice(0, 220) };
