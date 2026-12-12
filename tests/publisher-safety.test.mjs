@@ -281,10 +281,22 @@ test("on-demand web search rejects irrelevant login pages and retries with the u
   assert.match(research, /looksLikeLogin/);
   assert.match(research, /rejected_irrelevant/);
   assert.match(research, /wordOverlap\(topicText, candidateText\)/);
-  assert.match(research, /if \(candidates.length >= 2\) break/);
+  assert.match(research, /candidates.length >= 2 && \(!latestIntent \|\| hasDatedOfficialCandidate\)/);
   assert.match(research, /no relevant public results after the original query and one focused retry/);
 });
 
+
+test("latest on-demand search continues until a dated official candidate is found", () => {
+  const start = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
+  const end = worker.indexOf("\nasync function handleTalk", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const research = worker.slice(start, end);
+  assert.ok(research.includes("const hasDatedOfficialCandidate = candidates.some(candidate =>"));
+  assert.ok(research.includes("candidate.official_domain && candidate.published_at && !candidate.publication_date_unknown"));
+  assert.ok(research.includes("candidates.length >= 2 && (!latestIntent || hasDatedOfficialCandidate)"));
+  assert.ok(research.includes("for (const candidate of candidates.slice(0, 2))"));
+});
 
 test("on-demand web research has an independent HTML search fallback", () => {
   const researchStart = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
