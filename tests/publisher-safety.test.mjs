@@ -222,3 +222,27 @@ test("both autonomous research cycles run verified-evidence promotion after clai
   assert.match(browsing, /lesson_evidence_requires_independent_corroboration: true/);
   assert.match(browsing, /principles_changed: false/);
 });
+
+
+test("on-demand talk research preserves unverified search candidates when publisher pages cannot be retrieved", () => {
+  const start = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
+  const end = worker.indexOf("\nasync function handleTalk", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const research = worker.slice(start, end);
+  assert.match(research, /search_candidates: \[\]/);
+  assert.match(research, /search_candidates: candidates\.slice\(0, 2\)\.map/);
+  assert.match(research, /status: "unverified_search_result"/);
+  assert.match(research, /Search snippets are retained as preliminary, unverified leads/);
+});
+
+test("talk exposes preliminary candidates and instructs Aren to label them unverified", () => {
+  const start = worker.indexOf("async function handleTalk(request, env, db) {");
+  const end = worker.indexOf("\nfunction talkPage()", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const talk = worker.slice(start, end);
+  assert.match(talk, /search_candidates: \(webResearch\.search_candidates \|\| \[\]\)\.map/);
+  assert.match(talk, /preliminary, unverified snippets/);
+  assert.match(talk, /cite the candidate URLs/);
+});
