@@ -315,7 +315,7 @@ test("on-demand web research recognizes natural-language latest-season requests"
   assert.notEqual(researchStart, -1, "on-demand research function must exist");
   assert.notEqual(researchEnd, -1, "on-demand research function must have a clear end boundary");
   const research = worker.slice(researchStart, researchEnd);
-  assert.match(research, /most recent\(\?:ly\)\?/);
+  assert.ok(research.includes("most recent(?:ly)?"));
   assert.match(research, /const currentYear = new Date\(\)\.getUTCFullYear\(\)/);
   assert.match(research, /originalQuestion \+ " " \+ currentYear \+ " official source"/);
 });
