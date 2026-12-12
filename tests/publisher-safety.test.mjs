@@ -350,7 +350,7 @@ test("latest web answers fail closed unless a recent dated official candidate pa
 
 test("latest LaLiga searches include deterministic official league and federation queries", () => {
   const start = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
-  const end = worker.indexOf("\\nasync function handleTalk", start);
+  const end = worker.indexOf("\nasync function handleTalk", start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const research = worker.slice(start, end);
