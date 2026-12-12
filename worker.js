@@ -7168,34 +7168,52 @@ async function handleTalkHistory(db, url) {
 async function handleOnDemandTalkResearch(db, env, message) {
   const model = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
   const empty = { attempted: false, reason: "The question does not require current external information.", sources: [] };
-  if (!env?.AI || typeof env.AI.run !== "function") return { ...empty, reason: "Workers AI is unavailable." };
+  const originalQuestion = String(message || "").slice(0, 2500);
+  // An explicit request to search is authoritative. The AI classifier may refine
+  // the query, but it must never silently cancel a user's direct browse request.
+  const explicitSearchIntent = /\\b(search|browse|look\\s+up|research|find\\s+(?:current\\s+)?(?:sources|information)|check\\s+(?:online|the\\s+web)|web\\s+search)\\b/i.test(originalQuestion);
+  const canClassify = Boolean(env?.AI && typeof env.AI.run === "function");
 
-  let decision;
-  try {
-    const classification = await env.AI.run(model, {
-      messages: [
-        { role: "system", content: "Decide whether answering the user's message accurately requires current external information. Search for explicit requests to browse/research/look up, and questions about current, recent, latest, changing, or time-sensitive facts. Do not search for greetings, creative writing, translation, arithmetic, stable explanations, or personal reflection. Return one JSON object only. The query must be a concise public-web search phrase, not a URL." },
-        { role: "user", content: String(message || "").slice(0, 2500) }
-      ],
-      response_format: {
-        type: "json_schema",
-        json_schema: {
-          type: "object",
-          properties: { search: { type: "boolean" }, query: { type: "string" }, reason: { type: "string" } },
-          required: ["search", "query", "reason"]
-        }
-      },
-      max_tokens: 160,
-      temperature: 0
-    });
-    const value = classification?.response;
-    decision = typeof value === "object" && value !== null ? value : JSON.parse(String(value || ""));
-  } catch (error) {
-    return { ...empty, reason: "The web-research decision could not be completed: " + String(error?.message || error).slice(0, 180) };
+  let decision = explicitSearchIntent
+    ? { search: true, query: originalQuestion, reason: "Explicit user request to search the web." }
+    : null;
+
+  if (canClassify) {
+    try {
+      const classification = await env.AI.run(model, {
+        messages: [
+          { role: "system", content: "Decide whether answering the user's message accurately requires current external information. Search for explicit requests to browse/research/look up, and questions about current, recent, latest, changing, or time-sensitive facts. Do not search for greetings, creative writing, translation, arithmetic, stable explanations, or personal reflection. Return one JSON object only. The query must be a concise public-web search phrase, not a URL." },
+          { role: "user", content: originalQuestion }
+        ],
+        response_format: {
+          type: "json_schema",
+          json_schema: {
+            type: "object",
+            properties: { search: { type: "boolean" }, query: { type: "string" }, reason: { type: "string" } },
+            required: ["search", "query", "reason"]
+          }
+        },
+        max_tokens: 160,
+        temperature: 0
+      });
+      const value = classification?.response;
+      const classified = typeof value === "object" && value !== null ? value : JSON.parse(String(value || ""));
+      // Preserve explicit intent even when the classifier says not to search or
+      // returns an empty query. For implicit current-fact questions, retain the
+      // classifier's decision as before.
+      decision = explicitSearchIntent
+        ? { ...classified, search: true, query: cleanText(classified?.query) || originalQuestion }
+        : classified;
+    } catch (error) {
+      if (!explicitSearchIntent) {
+        return { ...empty, reason: "The web-research decision could not be completed: " + String(error?.message || error).slice(0, 180) };
+      }
+    }
+  } else if (!explicitSearchIntent) {
+    return { ...empty, reason: "Workers AI is unavailable and no explicit web-search request was detected." };
   }
 
-  const originalQuestion = String(message || "").slice(0, 2500);
-  const latestIntent = /\b(latest|most recent(?:ly)?|current|newest|last completed|who won|champion|champions)\b/i.test(originalQuestion);
+  const latestIntent = /\\b(latest|most recent(?:ly)?|current|newest|last completed|who won|champion|champions)\\b/i.test(originalQuestion);
   const baseQuery = cleanText(decision?.query).slice(0, 140);
   if (decision?.search !== true || !baseQuery) {
     return { ...empty, reason: cleanText(decision?.reason, empty.reason).slice(0, 220) };
