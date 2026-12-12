@@ -7694,10 +7694,43 @@ function talkPage() {
         const statusText = provider.error
           ? "Error: " + provider.error
           : "HTTP " + (provider.http_status ?? "unknown") + "; results found: " + Number(provider.results_found || 0);
-        item.textContent = provider.name + " — " + statusText;
+        item.textContent = provider.name + " — " + statusText
+          + "; irrelevant rejected: " + Number(provider.rejected_irrelevant || 0)
+          + (provider.query ? "; query: " + provider.query : "");
         providerList.appendChild(item);
       });
       researchDetails.appendChild(providerList);
+    }
+
+    if (Array.isArray(research?.search_candidates) && research.search_candidates.length) {
+      const heading = document.createElement("strong");
+      heading.textContent = "Unverified search-result candidates";
+      researchDetails.appendChild(heading);
+      const candidateList = document.createElement("ul");
+      research.search_candidates.forEach(candidate => {
+        const item = document.createElement("li");
+        const link = document.createElement("a");
+        try {
+          const parsed = new URL(candidate.url);
+          if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error("Unsupported URL");
+          link.href = parsed.toString();
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = candidate.title || parsed.hostname;
+          item.appendChild(link);
+        } catch (_) {
+          item.textContent = candidate.title || "Candidate URL unavailable";
+        }
+        const detail = document.createElement("span");
+        detail.className = "muted";
+        detail.textContent = " — " + (candidate.provider || "unknown provider")
+          + "; " + (candidate.published_at ? "published " + candidate.published_at : "publication date unknown")
+          + (candidate.official_domain ? "; official domain" : "; not identified as an official domain")
+          + "; unverified";
+        item.appendChild(detail);
+        candidateList.appendChild(item);
+      });
+      researchDetails.appendChild(candidateList);
     }
 
     if (Array.isArray(research?.retrieval_attempts) && research.retrieval_attempts.length) {
