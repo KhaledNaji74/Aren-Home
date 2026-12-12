@@ -7303,10 +7303,10 @@ async function handleOnDemandTalkResearch(db, env, message) {
           const conceptMatch = topicConcepts.some(concept => candidateConcepts.includes(concept));
           const isAccountHost = /(^|\.)(microsoft\.com|outlook\.com|live\.com|office\.com|mysignins\.microsoftonline\.com)$/.test(host);
           const looksLikeLogin = /\b(sign[ -]?in|log[ -]?in|account|mailbox|office 365)\b/i.test(title + " " + checked.url.pathname);
-          const official = /(^|\\.)(laliga|rfef|fcbarcelona|realmadrid|uefa|fifa)\\.(com|es|org|net)$/.test(host);
+          const official = /(^|\.)(laliga|rfef|fcbarcelona|realmadrid|uefa|fifa)\.(com|es|org|net)$/.test(host);
           const leagueOfficialMatch = latestIntent && isLaLigaQuery &&
-            /(^|\\.)(laliga\\.com|rfef\\.es)$/.test(host) &&
-            /\\b(la\\s*liga|laliga|barcelona|champion|champions|campeon|campeones|season|2025|2026)\\b/i.test(candidateText);
+            /(^|\.)(laliga\.com|rfef\.es)$/.test(host) &&
+            /\b(la\s*liga|laliga|barcelona|champion|champions|campeon|campeones|season|2025|2026)\b/i.test(candidateText);
           if (isAccountHost || (looksLikeLogin && overlap < 0.12) || (overlap < 0.06 && !conceptMatch && !leagueOfficialMatch)) {
             diagnostic.rejected_irrelevant++;
             continue;
