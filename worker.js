@@ -7171,7 +7171,7 @@ async function handleOnDemandTalkResearch(db, env, message) {
   const originalQuestion = String(message || "").slice(0, 2500);
   // An explicit request to search is authoritative. The AI classifier may refine
   // the query, but it must never silently cancel a user's direct browse request.
-  const explicitSearchIntent = /\b(search|browse|look\\s+up|research|find\\s+(?:current\\s+)?(?:sources|information)|check\\s+(?:online|the\\s+web)|web\\s+search)\b/i.test(originalQuestion);
+  const explicitSearchIntent = /\b(search|browse|look\s+up|research|find\s+(?:current\s+)?(?:sources|information)|check\s+(?:online|the\s+web)|web\s+search)\b/i.test(originalQuestion);
   const canClassify = Boolean(env?.AI && typeof env.AI.run === "function");
 
   let decision = explicitSearchIntent
