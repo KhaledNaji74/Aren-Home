@@ -360,3 +360,29 @@ test("latest LaLiga searches include deterministic official league and federatio
   assert.match(research, /leagueOfficialMatch/);
   assert.ok(research.includes("candidate.official_domain && candidate.published_at"));
 });
+
+test("on-demand research exposes the actual retrieved publisher URL and source metadata", () => {
+  const researchStart = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
+  const researchEnd = worker.indexOf("\nasync function handleTalk(request, env, db) {", researchStart);
+  assert.notEqual(researchStart, -1, "on-demand research handler must exist");
+  assert.notEqual(researchEnd, -1, "on-demand research handler must have a clear end boundary");
+  const research = worker.slice(researchStart, researchEnd);
+  assert.match(research, /url: row\.source_url \|\| candidate\.url/);
+  assert.match(research, /published_at: candidate\.published_at \|\| null/);
+  assert.match(research, /publication_date_basis: "search_result_metadata"/);
+  assert.match(research, /verification_status: "unverified"/);
+  assert.match(research, /official_domain: Boolean\(candidate\.official_domain\)/);
+});
+
+test("talk diagnostics visibly show source URL, publication date, and verification limits", () => {
+  const pageStart = worker.indexOf("function talkPage() {");
+  const pageEnd = worker.indexOf("\nfunction homepage()", pageStart);
+  assert.notEqual(pageStart, -1, "talk page must exist");
+  assert.notEqual(pageEnd, -1, "talk page must have a clear end boundary");
+  const page = worker.slice(pageStart, pageEnd);
+  assert.match(page, /Source URL: /);
+  assert.match(page, /publication date: /);
+  assert.match(page, /search-result metadata; not independently confirmed/);
+  assert.match(page, /verification status: /);
+});
+
