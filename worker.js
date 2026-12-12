@@ -7221,72 +7221,101 @@ async function handleOnDemandTalkResearch(db, env, message) {
   const providers = [];
   let candidates = [];
   const searchEndpoints = [
-    { name: "Bing Web Search RSS", url: searchQuery => {
+    { name: "Bing Web Search RSS", format: "rss", url: searchQuery => {
       const target = new URL("https://www.bing.com/search");
       target.search = new URLSearchParams({ q: searchQuery, format: "rss", setlang: "en-US", mkt: "en-US" }).toString();
       return target.toString();
     }},
-    { name: "Google News RSS", url: searchQuery => {
+    { name: "DuckDuckGo HTML Search", format: "html", url: searchQuery => {
+      const target = new URL("https://html.duckduckgo.com/html/");
+      target.search = new URLSearchParams({ q: searchQuery, kl: "us-en" }).toString();
+      return target.toString();
+    }},
+    { name: "Google News RSS", format: "rss", url: searchQuery => {
       const target = new URL("https://news.google.com/rss/search");
       target.search = new URLSearchParams({ q: searchQuery, hl: "en-US", gl: "US", ceid: "US:en" }).toString();
       return target.toString();
     }}
   ];
 
-  // Try the model query first, then one focused retry from the original question.
+  // Try each independent search route for the model query, then repeat with the user's wording.
   for (const searchQuery of searchQueryVariants) {
     for (const provider of searchEndpoints) {
-    const diagnostic = { name: provider.name, query: searchQuery, attempted: true, http_status: null, results_found: 0, rejected_irrelevant: 0, error: null };
-    providers.push(diagnostic);
-    try {
-      const response = await fetch(provider.url(searchQuery), {
-        headers: { "accept": "application/rss+xml, application/xml, text/xml;q=0.9", "user-agent": "Mozilla/5.0 (compatible; Aren-Home/1.0)" },
-        signal: AbortSignal.timeout(8000)
-      });
-      diagnostic.http_status = response.status;
-      if (!response.ok) { diagnostic.error = "HTTP " + response.status; continue; }
-      const xml = (await response.text()).slice(0, 100000);
-      const items = [...xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)];
-      diagnostic.results_found = items.length;
-      for (const match of items) {
-        const block = match[1];
-        const title = decodeXml((block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1]);
-        const link = decodeXml((block.match(/<link>([\s\S]*?)<\/link>/i) || [])[1]);
-        const description = decodeXml((block.match(/<description>([\s\S]*?)<\/description>/i) || [])[1]).replace(/<[^>]*>/g, " ").slice(0, 700);
-        const publishedText = decodeXml((block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1]);
-        const publishedAt = publishedText ? new Date(publishedText) : null;
-        const publishedAtIso = publishedAt && Number.isFinite(publishedAt.getTime()) ? publishedAt.toISOString() : null;
-        if (!title || !link) continue;
-        const checked = validateResearchTarget(link);
-        if (!checked.ok || candidates.some(item => item.url === checked.url.toString())) continue;
-        const host = checked.url.hostname.toLowerCase().replace(/^www\./, "");
-        const candidateText = cleanText(title + " " + description + " " + host);
-        const topicText = cleanText(originalQuestion + " " + baseQuery);
-        const overlap = wordOverlap(topicText, candidateText);
-        const topicConcepts = conceptMatches(topicText);
-        const candidateConcepts = conceptMatches(candidateText);
-        const conceptMatch = topicConcepts.some(concept => candidateConcepts.includes(concept));
-        const isAccountHost = /(^|\.)(microsoft\.com|outlook\.com|live\.com|office\.com|mysignins\.microsoftonline\.com)$/.test(host);
-        const looksLikeLogin = /\b(sign[ -]?in|log[ -]?in|account|mailbox|office 365)\b/i.test(title + " " + checked.url.pathname);
-        if (isAccountHost || (looksLikeLogin && overlap < 0.12) || (overlap < 0.06 && !conceptMatch)) {
-          diagnostic.rejected_irrelevant++;
-          continue;
+      const diagnostic = { name: provider.name, query: searchQuery, attempted: true, http_status: null, results_found: 0, rejected_irrelevant: 0, error: null };
+      providers.push(diagnostic);
+      try {
+        const response = await fetch(provider.url(searchQuery), {
+          headers: { "accept": provider.format === "html" ? "text/html,application/xhtml+xml" : "application/rss+xml, application/xml, text/xml;q=0.9", "user-agent": "Mozilla/5.0 (compatible; Aren-Home/1.0)" },
+          signal: AbortSignal.timeout(8000)
+        });
+        diagnostic.http_status = response.status;
+        if (!response.ok) { diagnostic.error = "HTTP " + response.status; continue; }
+        const body = (await response.text()).slice(0, 180000);
+        let items;
+        if (provider.format === "html") {
+          items = [...body.matchAll(/<a\b([^>]*\bclass=["'][^"']*result__a[^"']*["'][^>]*)>([\s\S]*?)<\/a>/gi)].map(match => {
+            const href = (match[1].match(/\bhref=["']([^"']+)["']/i) || [])[1] || "";
+            let link = decodeXml(href);
+            try {
+              const parsed = new URL(link, "https://html.duckduckgo.com");
+              const redirected = parsed.searchParams.get("uddg");
+              if (redirected) link = redirected;
+            } catch (_) {}
+            const context = body.slice(match.index, match.index + 4200);
+            const snippetMatch = context.match(/<[^>]*class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i);
+            const dateMatch = context.match(/<[^>]*class=["'][^"']*(?:result__timestamp|result__extras__url)[^"']*["'][^>]*>([\s\S]*?)<\//i);
+            const strip = value => decodeXml(String(value || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " "));
+            return { title: strip(match[2]), link, description: strip(snippetMatch?.[1] || "").slice(0, 700), publishedText: strip(dateMatch?.[1] || "") };
+          }).filter(item => item.title && item.link);
+        } else {
+          items = [...body.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)].map(match => {
+            const block = match[1];
+            return {
+              title: decodeXml((block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1]),
+              link: decodeXml((block.match(/<link>([\s\S]*?)<\/link>/i) || [])[1]),
+              description: decodeXml((block.match(/<description>([\s\S]*?)<\/description>/i) || [])[1]).replace(/<[^>]*>/g, " ").slice(0, 700),
+              publishedText: decodeXml((block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1])
+            };
+          });
         }
-        const official = /(^|\.)(laliga|fcbarcelona|realmadrid|uefa|fifa)\.(com|org|net)$/.test(host);
-        const ageDays = publishedAtIso ? (Date.now() - Date.parse(publishedAtIso)) / 86400000 : null;
-        if (latestIntent && ageDays !== null && ageDays > 548) continue;
-        candidates.push({ title, url: checked.url.toString(), description, provider: provider.name, published_at: publishedAtIso, publication_date_unknown: !publishedAtIso, official_domain: official });
+        diagnostic.results_found = items.length;
+        for (const item of items) {
+          const title = cleanText(item.title);
+          const link = item.link;
+          const description = cleanText(item.description).slice(0, 700);
+          const publishedAt = item.publishedText ? new Date(item.publishedText) : null;
+          const publishedAtIso = publishedAt && Number.isFinite(publishedAt.getTime()) ? publishedAt.toISOString() : null;
+          if (!title || !link) continue;
+          const checked = validateResearchTarget(link);
+          if (!checked.ok || candidates.some(existing => existing.url === checked.url.toString())) continue;
+          const host = checked.url.hostname.toLowerCase().replace(/^www\./, "");
+          const candidateText = cleanText(title + " " + description + " " + host);
+          const topicText = cleanText(originalQuestion + " " + baseQuery);
+          const overlap = wordOverlap(topicText, candidateText);
+          const topicConcepts = conceptMatches(topicText);
+          const candidateConcepts = conceptMatches(candidateText);
+          const conceptMatch = topicConcepts.some(concept => candidateConcepts.includes(concept));
+          const isAccountHost = /(^|\.)(microsoft\.com|outlook\.com|live\.com|office\.com|mysignins\.microsoftonline\.com)$/.test(host);
+          const looksLikeLogin = /\b(sign[ -]?in|log[ -]?in|account|mailbox|office 365)\b/i.test(title + " " + checked.url.pathname);
+          if (isAccountHost || (looksLikeLogin && overlap < 0.12) || (overlap < 0.06 && !conceptMatch)) {
+            diagnostic.rejected_irrelevant++;
+            continue;
+          }
+          const official = /(^|\.)(laliga|rfef|fcbarcelona|realmadrid|uefa|fifa)\.(com|es|org|net)$/.test(host);
+          const ageDays = publishedAtIso ? (Date.now() - Date.parse(publishedAtIso)) / 86400000 : null;
+          if (latestIntent && ageDays !== null && ageDays > 548) continue;
+          candidates.push({ title, url: checked.url.toString(), description, provider: provider.name, published_at: publishedAtIso, publication_date_unknown: !publishedAtIso, official_domain: official });
+        }
+        candidates.sort((a, b) => {
+          if (latestIntent && a.official_domain !== b.official_domain) return Number(b.official_domain) - Number(a.official_domain);
+          const aTime = a.published_at ? Date.parse(a.published_at) : 0;
+          const bTime = b.published_at ? Date.parse(b.published_at) : 0;
+          return bTime - aTime;
+        });
+        if (candidates.length >= 2) break;
+      } catch (error) {
+        diagnostic.error = String(error?.message || error).slice(0, 180);
       }
-      candidates.sort((a, b) => {
-        if (latestIntent && a.official_domain !== b.official_domain) return Number(b.official_domain) - Number(a.official_domain);
-        const aTime = a.published_at ? Date.parse(a.published_at) : 0;
-        const bTime = b.published_at ? Date.parse(b.published_at) : 0;
-        return bTime - aTime;
-      });
-      if (candidates.length >= 2) break;
-    } catch (error) {
-      diagnostic.error = String(error?.message || error).slice(0, 180);
-    }
     }
     if (candidates.length >= 2) break;
   }
@@ -7555,7 +7584,7 @@ async function handleTalk(request, env, db) {
       },
       conversation_saved: true,
       conversation_saved_to_memory: false,
-      web_research: { attempted: Boolean(webResearch.attempted), query: webResearch.query || null, research_id: webResearch.research_id || null, source_count: Number(webResearch.source_count || 0), reason: webResearch.reason || null, providers: (webResearch.providers || []).map(provider => ({ name: provider.name, attempted: Boolean(provider.attempted), http_status: provider.http_status ?? null, results_found: Number(provider.results_found || 0), error: provider.error || null })), retrieval_attempts: (webResearch.retrieval_attempts || []).map(item => ({ title: item.title, url: item.url, host: item.host, search_provider: item.search_provider, attempted: Boolean(item.attempted), http_status: item.http_status ?? null, retrieval_status: item.retrieval_status || "unknown", reason: item.reason || null })), search_candidates: (webResearch.search_candidates || []).map(candidate => ({ title: candidate.title, url: candidate.url, description: candidate.description, provider: candidate.provider, status: candidate.status || "unverified_search_result" })), sources: (webResearch.sources || []).map(source => ({ title: source.title, url: source.url, host: source.host, status: source.status, search_provider: source.search_provider || null })) },
+      web_research: { attempted: Boolean(webResearch.attempted), query: webResearch.query || null, research_id: webResearch.research_id || null, source_count: Number(webResearch.source_count || 0), reason: webResearch.reason || null, providers: (webResearch.providers || []).map(provider => ({ name: provider.name, query: provider.query || null, attempted: Boolean(provider.attempted), http_status: provider.http_status ?? null, results_found: Number(provider.results_found || 0), rejected_irrelevant: Number(provider.rejected_irrelevant || 0), error: provider.error || null })), retrieval_attempts: (webResearch.retrieval_attempts || []).map(item => ({ title: item.title, url: item.url, host: item.host, search_provider: item.search_provider, attempted: Boolean(item.attempted), http_status: item.http_status ?? null, retrieval_status: item.retrieval_status || "unknown", reason: item.reason || null })), search_candidates: (webResearch.search_candidates || []).map(candidate => ({ title: candidate.title, url: candidate.url, description: candidate.description, provider: candidate.provider, published_at: candidate.published_at || null, publication_date_unknown: Boolean(candidate.publication_date_unknown), official_domain: Boolean(candidate.official_domain), status: candidate.status || "unverified_search_result" })), sources: (webResearch.sources || []).map(source => ({ title: source.title, url: source.url, host: source.host, status: source.status, search_provider: source.search_provider || null })) },
       message_id: userMessageId
     });
   } catch (error) {
@@ -7665,10 +7694,43 @@ function talkPage() {
         const statusText = provider.error
           ? "Error: " + provider.error
           : "HTTP " + (provider.http_status ?? "unknown") + "; results found: " + Number(provider.results_found || 0);
-        item.textContent = provider.name + " — " + statusText;
+        item.textContent = provider.name + " — " + statusText
+          + "; irrelevant rejected: " + Number(provider.rejected_irrelevant || 0)
+          + (provider.query ? "; query: " + provider.query : "");
         providerList.appendChild(item);
       });
       researchDetails.appendChild(providerList);
+    }
+
+    if (Array.isArray(research?.search_candidates) && research.search_candidates.length) {
+      const heading = document.createElement("strong");
+      heading.textContent = "Unverified search-result candidates";
+      researchDetails.appendChild(heading);
+      const candidateList = document.createElement("ul");
+      research.search_candidates.forEach(candidate => {
+        const item = document.createElement("li");
+        const link = document.createElement("a");
+        try {
+          const parsed = new URL(candidate.url);
+          if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error("Unsupported URL");
+          link.href = parsed.toString();
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = candidate.title || parsed.hostname;
+          item.appendChild(link);
+        } catch (_) {
+          item.textContent = candidate.title || "Candidate URL unavailable";
+        }
+        const detail = document.createElement("span");
+        detail.className = "muted";
+        detail.textContent = " — " + (candidate.provider || "unknown provider")
+          + "; " + (candidate.published_at ? "published " + candidate.published_at : "publication date unknown")
+          + (candidate.official_domain ? "; official domain" : "; not identified as an official domain")
+          + "; unverified";
+        item.appendChild(detail);
+        candidateList.appendChild(item);
+      });
+      researchDetails.appendChild(candidateList);
     }
 
     if (Array.isArray(research?.retrieval_attempts) && research.retrieval_attempts.length) {
