@@ -7205,11 +7205,17 @@ async function handleOnDemandTalkResearch(db, env, message) {
     ? cleanText(baseQuery + " latest " + currentYear + " official source publication date")
     : baseQuery).slice(0, 180);
   // Retry with the user's own wording if the model-generated search phrase is noisy.
+  const isLaLigaQuery = /\b(?:la\s*liga|laliga|spanish\s+la\s*liga)\b/i.test(originalQuestion + " " + baseQuery);
+  const completedSeason = String(currentYear - 1) + "-" + String(currentYear).slice(-2);
   const searchQueryVariants = [...new Set([
     query,
     latestIntent
       ? cleanText(originalQuestion + " " + currentYear + " official source")
-      : cleanText(originalQuestion + " official source")
+      : cleanText(originalQuestion + " official source"),
+    ...(latestIntent && isLaLigaQuery ? [
+      "site:laliga.com LaLiga " + completedSeason + " champion official",
+      "site:rfef.es FC Barcelona LaLiga " + completedSeason + " champions"
+    ] : [])
   ].map(value => value.slice(0, 180)).filter(Boolean))];
 
   const decodeXml = value => String(value || "")
@@ -7297,11 +7303,14 @@ async function handleOnDemandTalkResearch(db, env, message) {
           const conceptMatch = topicConcepts.some(concept => candidateConcepts.includes(concept));
           const isAccountHost = /(^|\.)(microsoft\.com|outlook\.com|live\.com|office\.com|mysignins\.microsoftonline\.com)$/.test(host);
           const looksLikeLogin = /\b(sign[ -]?in|log[ -]?in|account|mailbox|office 365)\b/i.test(title + " " + checked.url.pathname);
-          if (isAccountHost || (looksLikeLogin && overlap < 0.12) || (overlap < 0.06 && !conceptMatch)) {
+          const official = /(^|\.)(laliga|rfef|fcbarcelona|realmadrid|uefa|fifa)\.(com|es|org|net)$/.test(host);
+          const leagueOfficialMatch = latestIntent && isLaLigaQuery &&
+            /(^|\.)(laliga\.com|rfef\.es)$/.test(host) &&
+            /\b(la\s*liga|laliga|barcelona|champion|champions|campeon|campeones|season|2025|2026)\b/i.test(candidateText);
+          if (isAccountHost || (looksLikeLogin && overlap < 0.12) || (overlap < 0.06 && !conceptMatch && !leagueOfficialMatch)) {
             diagnostic.rejected_irrelevant++;
             continue;
           }
-          const official = /(^|\.)(laliga|rfef|fcbarcelona|realmadrid|uefa|fifa)\.(com|es|org|net)$/.test(host);
           const ageDays = publishedAtIso ? (Date.now() - Date.parse(publishedAtIso)) / 86400000 : null;
           if (latestIntent && ageDays !== null && ageDays > 548) continue;
           candidates.push({ title, url: checked.url.toString(), description, provider: provider.name, published_at: publishedAtIso, publication_date_unknown: !publishedAtIso, official_domain: official });

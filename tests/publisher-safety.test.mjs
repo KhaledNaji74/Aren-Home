@@ -347,3 +347,16 @@ test("latest web answers fail closed unless a recent dated official candidate pa
   assert.ok(talk.includes("I can't verify the latest result from the sources retrieved in this search"));
   assert.ok(talk.includes("I won't substitute an older season or an undated search snippet"));
 });
+
+test("latest LaLiga searches include deterministic official league and federation queries", () => {
+  const start = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
+  const end = worker.indexOf("\nasync function handleTalk", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const research = worker.slice(start, end);
+  assert.match(research, /isLaLigaQuery/);
+  assert.ok(research.includes("site:laliga.com LaLiga"));
+  assert.ok(research.includes("site:rfef.es FC Barcelona LaLiga"));
+  assert.match(research, /leagueOfficialMatch/);
+  assert.ok(research.includes("candidate.official_domain && candidate.published_at"));
+});
