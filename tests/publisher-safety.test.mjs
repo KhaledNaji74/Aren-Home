@@ -355,8 +355,8 @@ test("latest LaLiga searches include deterministic official league and federatio
   assert.notEqual(end, -1);
   const research = worker.slice(start, end);
   assert.match(research, /isLaLigaQuery/);
-  assert.match(research, /site:laliga\\.com LaLiga/);
-  assert.match(research, /site:rfef\\.es FC Barcelona LaLiga/);
+  assert.ok(research.includes("site:laliga.com LaLiga"));
+  assert.ok(research.includes("site:rfef.es FC Barcelona LaLiga"));
   assert.match(research, /leagueOfficialMatch/);
   assert.match(research, /candidate\\.official_domain && candidate\\.published_at/);
 });
