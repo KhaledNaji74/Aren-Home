@@ -7565,8 +7565,8 @@ async function handleTalk(request, env, db) {
     // Fail closed on latest-fact requests unless a recent dated official result
     // was also retrieved as a page. Search snippets alone cannot support a
     // definitive answer, even if the language model produces a confident one.
-    const latestFactRequest = /\\b(latest|most recent(?:ly)?|current|newest|last completed|most recently completed)\\b/i.test(message)
-      && /\\b(search|web|season|winner|won|champion|standings|result)\\b/i.test(message);
+    const latestFactRequest = /\b(latest|most recent(?:ly)?|current|newest|last completed|most recently completed)\\b/i.test(message)
+      && /\b(search|web|season|winner|won|champion|standings|result)\\b/i.test(message);
     const currentResearchTime = Date.now();
     const latestAnswerHasOfficialPage = (webResearch.search_candidates || []).some(candidate => {
       if (!candidate.official_domain || !candidate.published_at || candidate.publication_date_unknown) return false;
