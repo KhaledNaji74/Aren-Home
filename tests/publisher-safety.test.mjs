@@ -284,3 +284,27 @@ test("on-demand web search rejects irrelevant login pages and retries with the u
   assert.match(research, /if \(candidates.length >= 2\) break/);
   assert.match(research, /no relevant public results after the original query and one focused retry/);
 });
+
+
+test("on-demand web research has an independent HTML search fallback", () => {
+  const researchStart = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
+  const researchEnd = worker.indexOf("\nasync function handleTalk", researchStart);
+  assert.notEqual(researchStart, -1, "on-demand research handler must exist");
+  assert.notEqual(researchEnd, -1, "on-demand research handler must have a clear end boundary");
+  const research = worker.slice(researchStart, researchEnd);
+  assert.match(research, /DuckDuckGo HTML Search/);
+  assert.match(research, /result__a/);
+  assert.match(research, /searchQueryVariants/);
+  assert.match(research, /validateResearchTarget\(link\)/);
+  assert.match(research, /publication_date_unknown/);
+  assert.match(research, /Never/);
+});
+
+test("on-demand web research diagnostics expose provider queries, rejected results and candidate dates", () => {
+  assert.match(worker, /rejected_irrelevant: Number\(provider\.rejected_irrelevant \|\| 0\)/);
+  assert.match(worker, /query: provider\.query \|\| null/);
+  assert.match(worker, /published_at: candidate\.published_at \|\| null/);
+  assert.match(worker, /Unverified search-result candidates/);
+  assert.match(worker, /publication date unknown/);
+  assert.match(worker, /irrelevant rejected:/);
+});
