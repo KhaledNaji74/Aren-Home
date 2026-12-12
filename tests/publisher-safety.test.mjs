@@ -250,7 +250,7 @@ test("talk exposes preliminary candidates and instructs Aren to label them unver
 
 test("latest on-demand research adds current-year freshness terms and rejects stale dated results", () => {
   const start = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
-  const end = worker.indexOf("\\nasync function handleTalk", start);
+  const end = worker.indexOf("\nasync function handleTalk", start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const research = worker.slice(start, end);
