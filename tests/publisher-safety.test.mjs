@@ -323,15 +323,15 @@ test("on-demand web research recognizes natural-language latest-season requests"
  
 test("latest web answers fail closed unless a recent dated official candidate page was retrieved", () => {
   const talkStart = worker.indexOf("async function handleTalk(request, env, db) {");
-  const talkEnd = worker.indexOf("\\nfunction talkPage()", talkStart);
+  const talkEnd = worker.indexOf("\nfunction talkPage()", talkStart);
   assert.notEqual(talkStart, -1);
   assert.notEqual(talkEnd, -1);
   const talk = worker.slice(talkStart, talkEnd);
-  assert.match(talk, /latestFactRequest/);
-  assert.match(talk, /candidate\\.official_domain/);
-  assert.match(talk, /candidate\\.published_at/);
-  assert.match(talk, /548 \\* 86400000/);
-  assert.match(talk, /sources \\|\\| \\[\\]\\)\\.some\\(source => source\\.url === candidate\\.url/);
-  assert.match(talk, /I can't verify the latest result from the sources retrieved in this search/);
-  assert.match(talk, /I won't substitute an older season or an undated search snippet/);
+  assert.ok(talk.includes("latestFactRequest"));
+  assert.ok(talk.includes("candidate.official_domain"));
+  assert.ok(talk.includes("candidate.published_at"));
+  assert.ok(talk.includes("548 * 86400000"));
+  assert.ok(talk.includes("source.url === candidate.url"));
+  assert.ok(talk.includes("I can't verify the latest result from the sources retrieved in this search"));
+  assert.ok(talk.includes("I won't substitute an older season or an undated search snippet"));
 });
