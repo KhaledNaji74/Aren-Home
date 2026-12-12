@@ -272,7 +272,7 @@ test("latest on-demand research adds current-year freshness terms and rejects st
 
 test("on-demand web search rejects irrelevant login pages and retries with the user's exact question", () => {
   const start = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
-  const end = worker.indexOf("\\nasync function handleTalk", start);
+  const end = worker.indexOf("\nasync function handleTalk", start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const research = worker.slice(start, end);
@@ -280,7 +280,7 @@ test("on-demand web search rejects irrelevant login pages and retries with the u
   assert.match(research, /isAccountHost/);
   assert.match(research, /looksLikeLogin/);
   assert.match(research, /rejected_irrelevant/);
-  assert.match(research, /wordOverlap\\(topicText, candidateText\\)/);
-  assert.match(research, /if \\(candidates.length >= 2\\) break/);
+  assert.match(research, /wordOverlap\(topicText, candidateText\)/);
+  assert.match(research, /if \(candidates.length >= 2\) break/);
   assert.match(research, /no relevant public results after the original query and one focused retry/);
 });
