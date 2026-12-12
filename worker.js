@@ -7389,13 +7389,18 @@ async function handleOnDemandTalkResearch(db, env, message) {
       attempt.reason = saved?.reason || saved?.error || saved?.status || null;
       if (!saved?.source_id) {
         if (saved?.source_status === "unverified" && saved?.duplicate) {
-          const duplicateRow = await db.prepare("SELECT source_host, content, status FROM research_sources WHERE id = ?").bind(saved.source_id).first();
+          const duplicateRow = await db.prepare("SELECT source_url, source_host, content, status FROM research_sources WHERE id = ?").bind(saved.source_id).first();
           if (duplicateRow) {
             attempt.retrieval_status = "retrieved_existing";
             attempt.reason = "The source was already attached to this research question.";
             sources.push({
-              title: candidate.title, url: candidate.url, host: duplicateRow.source_host, status: duplicateRow.status,
+              title: candidate.title, url: duplicateRow.source_url || candidate.url, host: duplicateRow.source_host, status: duplicateRow.status,
               search_provider: candidate.provider, search_snippet: candidate.description,
+              published_at: candidate.published_at || null,
+              publication_date_unknown: Boolean(candidate.publication_date_unknown),
+              publication_date_basis: "search_result_metadata",
+              official_domain: Boolean(candidate.official_domain),
+              verification_status: "unverified",
               retrieved_text: String(duplicateRow.content || "").slice(0, 5500)
             });
           }
@@ -7403,7 +7408,7 @@ async function handleOnDemandTalkResearch(db, env, message) {
         retrieval_attempts.push(attempt);
         continue;
       }
-      const row = await db.prepare("SELECT source_host, content, status FROM research_sources WHERE id = ?").bind(saved.source_id).first();
+      const row = await db.prepare("SELECT source_url, source_host, content, status FROM research_sources WHERE id = ?").bind(saved.source_id).first();
       if (!row) {
         attempt.reason = "The page fetch returned a source ID, but the saved source record could not be read.";
         retrieval_attempts.push(attempt);
@@ -7412,8 +7417,13 @@ async function handleOnDemandTalkResearch(db, env, message) {
       attempt.retrieval_status = "retrieved";
       attempt.reason = "Page text saved for review; source remains unverified.";
       sources.push({
-        title: candidate.title, url: candidate.url, host: row.source_host, status: row.status,
+        title: candidate.title, url: row.source_url || candidate.url, host: row.source_host, status: row.status,
         search_provider: candidate.provider, search_snippet: candidate.description,
+        published_at: candidate.published_at || null,
+        publication_date_unknown: Boolean(candidate.publication_date_unknown),
+        publication_date_basis: "search_result_metadata",
+        official_domain: Boolean(candidate.official_domain),
+        verification_status: "unverified",
         retrieved_text: String(row.content || "").slice(0, 5500)
       });
       retrieval_attempts.push(attempt);
@@ -7827,7 +7837,16 @@ function talkPage() {
         }
         const detail = document.createElement("span");
         detail.className = "muted";
-        detail.textContent = " — " + (source.host || "unknown host") + "; retrieval status: " + (source.status || "unknown") + (source.search_provider ? "; via " + source.search_provider : "");
+        detail.textContent = " — " + (source.host || "unknown host")
+          + "; verification status: " + (source.verification_status || source.status || "unverified")
+          + "; publication date: " + (source.published_at || "not available")
+          + (source.publication_date_basis === "search_result_metadata" ? " (search-result metadata; not independently confirmed)" : "")
+          + "; official domain: " + (source.official_domain ? "yes" : "not confirmed")
+          + (source.search_provider ? "; discovered via " + source.search_provider : "");
+        const urlLine = document.createElement("div");
+        urlLine.className = "muted";
+        urlLine.textContent = "Source URL: " + (source.url || "not available");
+        item.appendChild(urlLine);
         item.appendChild(detail);
         sourceList.appendChild(item);
       });
