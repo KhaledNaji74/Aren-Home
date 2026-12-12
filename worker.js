@@ -7201,8 +7201,11 @@ async function handleOnDemandTalkResearch(db, env, message) {
       // Preserve explicit intent even when the classifier says not to search or
       // returns an empty query. For implicit current-fact questions, retain the
       // classifier's decision as before.
+      // For explicit searches, keep the user's actual subject and wording.
+      // The classifier has previously rewritten La Liga into a stale 2021-22
+      // query, so it must not replace or narrow an explicit search request.
       decision = explicitSearchIntent
-        ? { ...classified, search: true, query: cleanText(classified?.query) || originalQuestion }
+        ? { ...classified, search: true, query: originalQuestion }
         : classified;
     } catch (error) {
       if (!explicitSearchIntent) {
