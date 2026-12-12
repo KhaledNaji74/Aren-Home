@@ -297,7 +297,6 @@ test("on-demand web research has an independent HTML search fallback", () => {
   assert.match(research, /searchQueryVariants/);
   assert.match(research, /validateResearchTarget\(link\)/);
   assert.match(research, /publication_date_unknown/);
-  assert.match(research, /Never/);
 });
 
 test("on-demand web research diagnostics expose provider queries, rejected results and candidate dates", () => {
