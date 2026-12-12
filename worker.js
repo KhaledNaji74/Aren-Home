@@ -7194,10 +7194,16 @@ async function handleOnDemandTalkResearch(db, env, message) {
     return { ...empty, reason: "The web-research decision could not be completed: " + String(error?.message || error).slice(0, 180) };
   }
 
-  const query = cleanText(decision?.query).slice(0, 180);
-  if (decision?.search !== true || !query) {
+  const originalQuestion = String(message || "").slice(0, 2500);
+  const latestIntent = /\b(latest|most recent|current|newest|last completed|who won|champion|champions)\b/i.test(originalQuestion);
+  const baseQuery = cleanText(decision?.query).slice(0, 140);
+  if (decision?.search !== true || !baseQuery) {
     return { ...empty, reason: cleanText(decision?.reason, empty.reason).slice(0, 220) };
   }
+  const currentYear = new Date().getUTCFullYear();
+  const query = (latestIntent
+    ? cleanText(baseQuery + " latest " + currentYear + " official source publication date")
+    : baseQuery).slice(0, 180);
 
   const decodeXml = value => String(value || "")
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
@@ -7238,11 +7244,24 @@ async function handleOnDemandTalkResearch(db, env, message) {
         const title = decodeXml((block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1]);
         const link = decodeXml((block.match(/<link>([\s\S]*?)<\/link>/i) || [])[1]);
         const description = decodeXml((block.match(/<description>([\s\S]*?)<\/description>/i) || [])[1]).replace(/<[^>]*>/g, " ").slice(0, 700);
+        const publishedText = decodeXml((block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1]);
+        const publishedAt = publishedText ? new Date(publishedText) : null;
+        const publishedAtIso = publishedAt && Number.isFinite(publishedAt.getTime()) ? publishedAt.toISOString() : null;
         if (!title || !link) continue;
         const checked = validateResearchTarget(link);
         if (!checked.ok || candidates.some(item => item.url === checked.url.toString())) continue;
-        candidates.push({ title, url: checked.url.toString(), description, provider: provider.name });
+        const host = checked.url.hostname.toLowerCase().replace(/^www\./, "");
+        const official = /(^|\.)(laliga|fcbarcelona|realmadrid|uefa|fifa)\.(com|org|net)$/.test(host);
+        const ageDays = publishedAtIso ? (Date.now() - Date.parse(publishedAtIso)) / 86400000 : null;
+        if (latestIntent && ageDays !== null && ageDays > 548) continue;
+        candidates.push({ title, url: checked.url.toString(), description, provider: provider.name, published_at: publishedAtIso, publication_date_unknown: !publishedAtIso, official_domain: official });
       }
+      candidates.sort((a, b) => {
+        if (latestIntent && a.official_domain !== b.official_domain) return Number(b.official_domain) - Number(a.official_domain);
+        const aTime = a.published_at ? Date.parse(a.published_at) : 0;
+        const bTime = b.published_at ? Date.parse(b.published_at) : 0;
+        return bTime - aTime;
+      });
       if (candidates.length >= 2) break;
     } catch (error) {
       diagnostic.error = String(error?.message || error).slice(0, 180);
@@ -7320,6 +7339,9 @@ async function handleOnDemandTalkResearch(db, env, message) {
       url: candidate.url,
       description: String(candidate.description || "").slice(0, 700),
       provider: candidate.provider,
+      published_at: candidate.published_at || null,
+      publication_date_unknown: Boolean(candidate.publication_date_unknown),
+      official_domain: Boolean(candidate.official_domain),
       status: "unverified_search_result"
     })),
     source_count: sources.length, sources, retrieval_attempts,
