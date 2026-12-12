@@ -7195,7 +7195,7 @@ async function handleOnDemandTalkResearch(db, env, message) {
   }
 
   const originalQuestion = String(message || "").slice(0, 2500);
-  const latestIntent = /\b(latest|most recent|current|newest|last completed|who won|champion|champions)\b/i.test(originalQuestion);
+  const latestIntent = /\b(latest|most recent(?:ly)?|current|newest|last completed|who won|champion|champions)\b/i.test(originalQuestion);
   const baseQuery = cleanText(decision?.query).slice(0, 140);
   if (decision?.search !== true || !baseQuery) {
     return { ...empty, reason: cleanText(decision?.reason, empty.reason).slice(0, 220) };
