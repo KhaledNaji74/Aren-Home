@@ -401,22 +401,23 @@ test("publisher retrieval continues through ranked backups until two pages are s
 });
 
 
-test("publisher page retrieval sends a normal browser-compatible user agent and language preference", () => {
+
+test("publisher page retrieval sends browser-compatible request headers", () => {
   const start = worker.indexOf("async function handleResearchUrl(db, url) {");
-  const end = worker.indexOf("\nasync function findExistingResearchSource", start);
+  const end = worker.indexOf("\\nasync function findExistingResearchSource", start);
   assert.notEqual(start, -1, "publisher retrieval handler must exist");
   assert.notEqual(end, -1, "publisher retrieval handler must have a clear end boundary");
   const retrieval = worker.slice(start, end);
-  assert.match(retrieval, /"user-agent": "Mozilla\\/5\\.0 \\(compatible; Aren-Home\\/1\\.0;/);
-  assert.match(retrieval, /"accept-language": "en-US,en;q=0\\.8"/);
+  assert.ok(retrieval.includes('"user-agent": "Mozilla/5.0 (compatible; Aren-Home/1.0;'));
+  assert.ok(retrieval.includes('"accept-language": "en-US,en;q=0.8"'));
 });
 
-test("on-demand retrieval diagnostics expose publisher HTTP status separately from handler status", () => {
+test("on-demand diagnostics separate publisher HTTP status from handler status", () => {
   const start = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
   const end = worker.indexOf("\\nasync function handleTalk", start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const research = worker.slice(start, end);
-  assert.match(research, /attempt\\.http_status = saved\\?\\.http_status \\?\\? savedResponse\\.status/);
-  assert.match(research, /attempt\\.handler_status = savedResponse\\.status/);
+  assert.ok(research.includes("attempt.http_status = saved?.http_status ?? savedResponse.status"));
+  assert.ok(research.includes("attempt.handler_status = savedResponse.status"));
 });
