@@ -3183,7 +3183,11 @@ async function handleResearchUrl(db, url) {
       response = await fetch(target.toString(), {
         method: "GET",
         redirect: "manual",
-        headers: { "accept": "text/html,text/plain,application/json,application/xml,text/xml;q=0.9" },
+        headers: {
+          "accept": "text/html,application/xhtml+xml,application/json,application/xml,text/plain;q=0.9,*/*;q=0.8",
+          "accept-language": "en-US,en;q=0.8",
+          "user-agent": "Mozilla/5.0 (compatible; Aren-Home/1.0; +https://aren-home.khalidassaf74.workers.dev)"
+        },
         signal: AbortSignal.timeout(10000)
       });
 
@@ -7385,8 +7389,11 @@ async function handleOnDemandTalkResearch(db, env, message) {
         db,
         new URL("https://internal.invalid/research-url?research_id=" + researchId + "&url=" + encodeURIComponent(candidate.url))
       );
-      attempt.http_status = savedResponse.status;
       const saved = await savedResponse.json();
+      // Report the publisher's HTTP response when available, not merely the
+      // internal handler's 502/4xx wrapper status.
+      attempt.http_status = saved?.http_status ?? savedResponse.status;
+      attempt.handler_status = savedResponse.status;
       attempt.reason = saved?.reason || saved?.error || saved?.status || null;
       if (!saved?.source_id) {
         if (saved?.source_status === "unverified" && saved?.duplicate) {

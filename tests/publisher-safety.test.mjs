@@ -399,3 +399,25 @@ test("publisher retrieval continues through ranked backups until two pages are s
   assert.ok(research.includes("if (sources.length >= 2) break"));
   assert.ok(research.includes("Search-result snippets never count as sources"));
 });
+
+
+
+test("publisher page retrieval sends browser-compatible request headers", () => {
+  const start = worker.indexOf("async function handleResearchUrl(db, url) {");
+  const end = worker.indexOf("async function findExistingResearchSource", start);
+  assert.notEqual(start, -1, "publisher retrieval handler must exist");
+  assert.notEqual(end, -1, "publisher retrieval handler must have a clear end boundary");
+  const retrieval = worker.slice(start, end);
+  assert.ok(retrieval.includes('"user-agent": "Mozilla/5.0 (compatible; Aren-Home/1.0;'));
+  assert.ok(retrieval.includes('"accept-language": "en-US,en;q=0.8"'));
+});
+
+test("on-demand diagnostics separate publisher HTTP status from handler status", () => {
+  const start = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
+  const end = worker.length;
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const research = worker.slice(start, end);
+  assert.ok(research.includes("attempt.http_status = saved?.http_status ?? savedResponse.status"));
+  assert.ok(research.includes("attempt.handler_status = savedResponse.status"));
+});
