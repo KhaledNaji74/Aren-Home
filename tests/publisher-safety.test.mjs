@@ -389,13 +389,13 @@ test("talk diagnostics visibly show source URL, publication date, and verificati
 
 test("publisher retrieval continues through ranked backups until two pages are saved", () => {
   const start = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
-  const end = worker.indexOf("\\nasync function handleTalk", start);
+  const end = worker.indexOf("\nasync function handleTalk", start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const research = worker.slice(start, end);
-  assert.match(research, /candidates.length >= 4 && \\(!latestIntent \\|\\| hasDatedOfficialCandidate\\)/);
-  assert.match(research, /const maxPublisherRetrievalAttempts = 6/);
-  assert.match(research, /candidates.slice\\(0, maxPublisherRetrievalAttempts\\)/);
-  assert.match(research, /if \\(sources.length >= 2\\) break/);
-  assert.match(research, /Search-result snippets never count as sources/);
+  assert.ok(research.includes("candidates.length >= 4 && (!latestIntent || hasDatedOfficialCandidate)"));
+  assert.ok(research.includes("const maxPublisherRetrievalAttempts = 6"));
+  assert.ok(research.includes("candidates.slice(0, maxPublisherRetrievalAttempts)"));
+  assert.ok(research.includes("if (sources.length >= 2) break"));
+  assert.ok(research.includes("Search-result snippets never count as sources"));
 });
