@@ -7345,7 +7345,7 @@ async function handleOnDemandTalkResearch(db, env, message) {
         const hasDatedOfficialCandidate = candidates.some(candidate =>
           candidate.official_domain && candidate.published_at && !candidate.publication_date_unknown
         );
-        if (candidates.length >= 2 && (!latestIntent || hasDatedOfficialCandidate)) break;
+        if (candidates.length >= 4 && (!latestIntent || hasDatedOfficialCandidate)) break;
       } catch (error) {
         diagnostic.error = String(error?.message || error).slice(0, 180);
       }
@@ -7353,7 +7353,7 @@ async function handleOnDemandTalkResearch(db, env, message) {
     const hasDatedOfficialCandidate = candidates.some(candidate =>
       candidate.official_domain && candidate.published_at && !candidate.publication_date_unknown
     );
-    if (candidates.length >= 2 && (!latestIntent || hasDatedOfficialCandidate)) break;
+    if (candidates.length >= 4 && (!latestIntent || hasDatedOfficialCandidate)) break;
   }
 
   if (!candidates.length) return { attempted: true, query, providers, search_candidates: [], reason: "Search providers returned no relevant public results after the original query and one focused retry. Irrelevant or account/sign-in pages were rejected; no source was saved.", sources: [] };
@@ -7365,7 +7365,8 @@ async function handleOnDemandTalkResearch(db, env, message) {
   const sources = [];
   const retrieval_attempts = [];
 
-  for (const candidate of candidates.slice(0, 2)) {
+  const maxPublisherRetrievalAttempts = 6;
+  for (const candidate of candidates.slice(0, maxPublisherRetrievalAttempts)) {
     const attempt = {
       title: candidate.title,
       url: candidate.url,
@@ -7431,6 +7432,9 @@ async function handleOnDemandTalkResearch(db, env, message) {
       attempt.reason = String(error?.message || error).slice(0, 240);
       retrieval_attempts.push(attempt);
     }
+    // Keep trying ranked backup candidates until two publisher pages have
+    // actually been retrieved. Search-result snippets never count as sources.
+    if (sources.length >= 2) break;
   }
 
   return {
