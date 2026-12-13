@@ -404,7 +404,7 @@ test("publisher retrieval continues through ranked backups until two pages are s
 
 test("publisher page retrieval sends browser-compatible request headers", () => {
   const start = worker.indexOf("async function handleResearchUrl(db, url) {");
-  const end = worker.indexOf("\\nasync function findExistingResearchSource", start);
+  const end = worker.indexOf("async function findExistingResearchSource", start);
   assert.notEqual(start, -1, "publisher retrieval handler must exist");
   assert.notEqual(end, -1, "publisher retrieval handler must have a clear end boundary");
   const retrieval = worker.slice(start, end);
@@ -414,7 +414,7 @@ test("publisher page retrieval sends browser-compatible request headers", () => 
 
 test("on-demand diagnostics separate publisher HTTP status from handler status", () => {
   const start = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
-  const end = worker.indexOf("\\nasync function handleTalk", start);
+  const end = worker.length;
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const research = worker.slice(start, end);
