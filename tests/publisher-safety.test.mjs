@@ -281,7 +281,7 @@ test("on-demand web search rejects irrelevant login pages and retries with the u
   assert.match(research, /looksLikeLogin/);
   assert.match(research, /rejected_irrelevant/);
   assert.match(research, /wordOverlap\(topicText, candidateText\)/);
-  assert.match(research, /candidates.length >= 2 && \(!latestIntent \|\| hasDatedOfficialCandidate\)/);
+  assert.ok(research.includes("candidates.length >= 4 && (!latestIntent || hasDatedOfficialCandidate)"));
   assert.match(research, /no relevant public results after the original query and one focused retry/);
 });
 
@@ -294,8 +294,8 @@ test("latest on-demand search continues until a dated official candidate is foun
   const research = worker.slice(start, end);
   assert.ok(research.includes("const hasDatedOfficialCandidate = candidates.some(candidate =>"));
   assert.ok(research.includes("candidate.official_domain && candidate.published_at && !candidate.publication_date_unknown"));
-  assert.ok(research.includes("candidates.length >= 2 && (!latestIntent || hasDatedOfficialCandidate)"));
-  assert.ok(research.includes("for (const candidate of candidates.slice(0, 2))"));
+  assert.ok(research.includes("candidates.length >= 4 && (!latestIntent || hasDatedOfficialCandidate)"));
+  assert.ok(research.includes("for (const candidate of candidates.slice(0, maxPublisherRetrievalAttempts))"));
 });
 
 test("on-demand web research has an independent HTML search fallback", () => {
@@ -386,3 +386,16 @@ test("talk diagnostics visibly show source URL, publication date, and verificati
   assert.match(page, /verification status: /);
 });
 
+
+test("publisher retrieval continues through ranked backups until two pages are saved", () => {
+  const start = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
+  const end = worker.indexOf("\nasync function handleTalk", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const research = worker.slice(start, end);
+  assert.ok(research.includes("candidates.length >= 4 && (!latestIntent || hasDatedOfficialCandidate)"));
+  assert.ok(research.includes("const maxPublisherRetrievalAttempts = 6"));
+  assert.ok(research.includes("candidates.slice(0, maxPublisherRetrievalAttempts)"));
+  assert.ok(research.includes("if (sources.length >= 2) break"));
+  assert.ok(research.includes("Search-result snippets never count as sources"));
+});
