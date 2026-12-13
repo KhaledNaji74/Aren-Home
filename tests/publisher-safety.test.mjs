@@ -343,7 +343,11 @@ test("latest web answers fail closed unless a recent dated official candidate pa
   assert.ok(talk.includes("candidate.official_domain"));
   assert.ok(talk.includes("candidate.published_at"));
   assert.ok(talk.includes("548 * 86400000"));
-  assert.ok(talk.includes("source.url === candidate.url"));
+  assert.ok(talk.includes("(webResearch.sources || []).some(source => {"));
+  assert.ok(talk.includes("source.official_domain"));
+  assert.ok(talk.includes("source.published_at"));
+  assert.ok(talk.includes("source.publication_date_unknown"));
+  assert.ok(!talk.includes("source.url === candidate.url"));
   assert.ok(talk.includes("I can't verify the latest result from the sources retrieved in this search"));
   assert.ok(talk.includes("I won't substitute an older season or an undated search snippet"));
 });
@@ -420,4 +424,5 @@ test("on-demand diagnostics separate publisher HTTP status from handler status",
   const research = worker.slice(start, end);
   assert.ok(research.includes("attempt.http_status = saved?.http_status ?? savedResponse.status"));
   assert.ok(research.includes("attempt.handler_status = savedResponse.status"));
+  assert.ok(worker.includes("handler_status: item.handler_status ?? null"));
 });
