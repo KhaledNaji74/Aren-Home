@@ -457,7 +457,7 @@ test("official event pages can satisfy freshness using dated event elements with
   assert.match(helper, /page_dates: pageDates/);
   assert.match(helper, /page_dates_basis: pageDates\.length \? "publisher_page_event_dates"/);
   assert.ok(helper.includes("MON|TUE|WED|THU|FRI|SAT|SUN|LUN|MAR"));
-  const datePatternStart = helper.indexOf("source.matchAll(/");
+  const datePatternStart = helper.lastIndexOf("source.matchAll(/");
   const datePatternEnd = helper.indexOf("/gi))", datePatternStart);
   assert.ok(datePatternStart >= 0 && datePatternEnd > datePatternStart);
   const datePattern = helper.slice(datePatternStart + "source.matchAll(/".length, datePatternEnd);
