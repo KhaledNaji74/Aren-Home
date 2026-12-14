@@ -449,24 +449,24 @@ test("on-demand diagnostics separate publisher HTTP status from handler status",
 
 test("official event pages can satisfy freshness using dated event elements without mislabelling them as publication dates", () => {
   const helperStart = worker.indexOf("function extractPublisherPublicationDate(html) {");
-  const helperEnd = worker.indexOf("\\nasync function handleResearchUrl", helperStart);
+  const helperEnd = worker.indexOf("\nasync function handleResearchUrl", helperStart);
   assert.notEqual(helperStart, -1);
   assert.notEqual(helperEnd, -1);
   const helper = worker.slice(helperStart, helperEnd);
-  assert.match(helper, /<time\\b/);
+  assert.match(helper, /<time\b/);
   assert.match(helper, /page_dates: pageDates/);
   assert.match(helper, /page_dates_basis: pageDates\.length \? "publisher_page_time_elements"/);
   assert.ok(!helper.includes("dateModified"), "event dates must not be mislabelled as publication dates");
 
   const researchStart = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
-  const researchEnd = worker.indexOf("\\nasync function handleTalk", researchStart);
+  const researchEnd = worker.indexOf("\nasync function handleTalk", researchStart);
   const research = worker.slice(researchStart, researchEnd);
   assert.match(research, /page_dates: saved\?\.page_dates \|\| \[\]/);
-  assert.match(research, /laliga\\.com\|rfef\\.es/);
+  assert.match(research, /laliga\.com\|rfef\.es/);
   assert.match(research, /gameweek-38/);
 
   const talkStart = worker.indexOf("async function handleTalk(request, env, db) {");
-  const talkEnd = worker.indexOf("\\nfunction talkPage()", talkStart);
+  const talkEnd = worker.indexOf("\nfunction talkPage()", talkStart);
   const talk = worker.slice(talkStart, talkEnd);
   assert.match(talk, /source\.page_dates/);
   assert.match(talk, /freshnessDates\.some/);
