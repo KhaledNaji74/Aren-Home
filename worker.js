@@ -3168,7 +3168,7 @@ function extractPublisherPublicationDate(html) {
   };
   const attributes = tag => {
     const result = {};
-    for (const match of tag.matchAll(/([\\w:-]+)\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/g)) {
+    for (const match of tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
       result[String(match[1]).toLowerCase()] = match[2] ?? match[3] ?? match[4] ?? "";
     }
     return result;
@@ -3177,14 +3177,14 @@ function extractPublisherPublicationDate(html) {
     "article:published_time", "og:published_time", "datepublished",
     "citation_publication_date", "dc.date", "dc.date.issued", "date"
   ]);
-  for (const match of source.matchAll(/<meta\\b[^>]*>/gi)) {
+  for (const match of source.matchAll(/<meta\b[^>]*>/gi)) {
     const attrs = attributes(match[0]);
     const key = String(attrs.property || attrs.name || attrs.itemprop || "").toLowerCase();
     if (!preferredMeta.has(key)) continue;
     const date = normalizeDate(attrs.content);
     if (date) return { published_at: date, publication_date_basis: "publisher_page_metadata:" + key };
   }
-  for (const match of source.matchAll(/<script\\b[^>]*type\\s*=\\s*["']application\\/ld\\+json["'][^>]*>([\\s\\S]*?)<\\/script>/gi)) {
+  for (const match of source.matchAll(/<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
     try {
       const parsed = JSON.parse(match[1].replace(/&quot;/gi, '"').trim());
       const pending = Array.isArray(parsed) ? [...parsed] : [parsed];
@@ -3200,7 +3200,7 @@ function extractPublisherPublicationDate(html) {
       }
     } catch (_) {}
   }
-  for (const match of source.matchAll(/<time\\b[^>]*>/gi)) {
+  for (const match of source.matchAll(/<time\b[^>]*>/gi)) {
     const attrs = attributes(match[0]);
     const marker = String(attrs.itemprop || attrs.class || "").toLowerCase();
     if (!/(datepublished|published)/.test(marker)) continue;
