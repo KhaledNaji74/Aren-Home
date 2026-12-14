@@ -455,7 +455,13 @@ test("official event pages can satisfy freshness using dated event elements with
   const helper = worker.slice(helperStart, helperEnd);
   assert.match(helper, /<time\b/);
   assert.match(helper, /page_dates: pageDates/);
-  assert.match(helper, /page_dates_basis: pageDates\.length \? "publisher_page_time_elements"/);
+  assert.match(helper, /page_dates_basis: pageDates\.length \? "publisher_page_event_dates"/);
+  assert.ok(helper.includes("MON|TUE|WED|THU|FRI|SAT|SUN|LUN|MAR"));
+  const datePatternStart = helper.lastIndexOf("source.matchAll(/");
+  const datePatternEnd = helper.indexOf("/gi))", datePatternStart);
+  assert.ok(datePatternStart >= 0 && datePatternEnd > datePatternStart);
+  const datePattern = helper.slice(datePatternStart + "source.matchAll(/".length, datePatternEnd);
+  assert.deepEqual("SUN 24.05.2026".match(new RegExp(datePattern, "gi")), ["SUN 24.05.2026"]);
   assert.ok(!helper.includes("dateModified"), "event dates must not be mislabelled as publication dates");
 
   const researchStart = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
