@@ -3213,20 +3213,35 @@ function extractPublisherPublicationDate(html) {
   // Event pages may date fixtures/results without publishing a separate
   // timestamp. Keep those event dates distinct from publication metadata.
   const pageDates = [];
+  const addPageDate = value => {
+    const date = normalizeDate(value);
+    if (date && !pageDates.includes(date)) pageDates.push(date);
+  };
   for (const match of source.matchAll(/<time\b[^>]*>/gi)) {
     const attrs = attributes(match[0]);
     const date = normalizeDate(attrs.datetime);
-    if (date && !pageDates.includes(date)) pageDates.push(date);
+    if (date) addPageDate(date);
     const marker = String(attrs.itemprop || attrs.class || "").toLowerCase();
     if (!publication && date && /(datepublished|published)/.test(marker)) {
       publication = { published_at: date, publication_date_basis: "publisher_page_time_element" };
+    }
+  }
+  // Some official league pages render fixture dates as plain text rather than
+  // semantic <time> tags (for example "SUN 24.05.2026"). Capture that explicit
+  // event-date format without pretending it is a publication timestamp.
+  for (const match of source.matchAll(/\b(?:MON|TUE|WED|THU|FRI|SAT|SUN|LUN|MAR|MIE|MIÉ|JUE|VIE|SAB|SÁB|DOM)\s+(\d{1,2})\.(\d{2})\.(\d{4})\b/gi)) {
+    const [, day, month, year] = match;
+    const timestamp = Date.UTC(Number(year), Number(month) - 1, Number(day));
+    const date = new Date(timestamp);
+    if (date.getUTCFullYear() === Number(year) && date.getUTCMonth() === Number(month) - 1 && date.getUTCDate() === Number(day)) {
+      addPageDate(date.toISOString());
     }
   }
   return {
     published_at: publication?.published_at || null,
     publication_date_basis: publication?.publication_date_basis || null,
     page_dates: pageDates.slice(0, 40),
-    page_dates_basis: pageDates.length ? "publisher_page_time_elements" : null
+    page_dates_basis: pageDates.length ? "publisher_page_event_dates" : null
   };
 }
 async function handleResearchUrl(db, url) {
