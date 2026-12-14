@@ -7463,6 +7463,23 @@ async function handleOnDemandTalkResearch(db, env, message) {
     if (candidates.length >= 4 && (!latestIntent || hasDatedOfficialCandidate)) break;
   }
 
+  // Search engines are discovery aids, not a hard dependency for a known official
+  // results endpoint. Always try the canonical LaLiga Matchday 38 page for the
+  // current completed season; its visible fixture dates are parsed after retrieval.
+  if (latestIntent && isLaLigaQuery) {
+    const officialResultsUrl = "https://www.laliga.com/en-ES/laliga-easports/results/" + completedSeason + "/gameweek-38";
+    candidates = candidates.filter(candidate => candidate.url !== officialResultsUrl);
+    candidates.unshift({
+      title: "LALIGA EA SPORTS — official results, Matchday 38 (" + completedSeason + ")",
+      url: officialResultsUrl,
+      description: "Official LaLiga Matchday 38 results page for the latest completed season.",
+      provider: "Aren official-source fallback",
+      published_at: null,
+      publication_date_unknown: true,
+      official_domain: true
+    });
+  }
+
   if (!candidates.length) return { attempted: true, query, providers, search_candidates: [], reason: "Search providers returned no relevant public results after the original query and one focused retry. Irrelevant or account/sign-in pages were rejected; no source was saved.", sources: [] };
 
   const inserted = await db.prepare(

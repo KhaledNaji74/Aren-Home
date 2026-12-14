@@ -447,6 +447,19 @@ test("on-demand diagnostics separate publisher HTTP status from handler status",
 });
 
 
+test("latest LaLiga research directly attempts the canonical official Matchday 38 page", () => {
+  const start = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
+  const end = worker.indexOf("\nasync function handleTalk", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const research = worker.slice(start, end);
+  assert.ok(research.includes('https://www.laliga.com/en-ES/laliga-easports/results/'));
+  assert.ok(research.includes('"/gameweek-38"'));
+  assert.ok(research.includes('provider: "Aren official-source fallback"'));
+  assert.ok(research.includes('candidates.unshift({'));
+  assert.ok(research.includes('if (latestIntent && isLaLigaQuery)'));
+});
+
 test("official event pages can satisfy freshness using dated event elements without mislabelling them as publication dates", () => {
   const helperStart = worker.indexOf("function extractPublisherPublicationDate(html) {");
   const helperEnd = worker.indexOf("\nasync function handleResearchUrl", helperStart);
