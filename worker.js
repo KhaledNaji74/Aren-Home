@@ -3168,7 +3168,7 @@ function extractPublisherPublicationDate(html) {
   };
   const attributes = tag => {
     const result = {};
-    for (const match of tag.matchAll(/([\\w:-]+)\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/g)) {
+    for (const match of tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
       result[String(match[1]).toLowerCase()] = match[2] ?? match[3] ?? match[4] ?? "";
     }
     return result;
@@ -3178,7 +3178,7 @@ function extractPublisherPublicationDate(html) {
     "citation_publication_date", "dc.date", "dc.date.issued", "date"
   ]);
   let publication = null;
-  for (const match of source.matchAll(/<meta\\b[^>]*>/gi)) {
+  for (const match of source.matchAll(/<meta\b[^>]*>/gi)) {
     const attrs = attributes(match[0]);
     const key = String(attrs.property || attrs.name || attrs.itemprop || "").toLowerCase();
     if (!preferredMeta.has(key)) continue;
@@ -3189,7 +3189,7 @@ function extractPublisherPublicationDate(html) {
     }
   }
   if (!publication) {
-    for (const match of source.matchAll(/<script\\b[^>]*type\\s*=\\s*["']application\\/ld\\+json["'][^>]*>([\\s\\S]*?)<\\/script>/gi)) {
+    for (const match of source.matchAll(/<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
       try {
         const parsed = JSON.parse(match[1].replace(/&quot;/gi, '"').trim());
         const pending = Array.isArray(parsed) ? [...parsed] : [parsed];
@@ -3210,13 +3210,10 @@ function extractPublisherPublicationDate(html) {
       } catch (_) {}
     }
   }
-
-  // Event pages often have no publication timestamp, but do expose dated
-  // fixtures/results through semantic <time datetime> elements. Keep these
-  // distinct from publication dates so the answer can cite event dates
-  // without mislabelling them as page publication metadata.
+  // Event pages may date fixtures/results without publishing a separate
+  // timestamp. Keep those event dates distinct from publication metadata.
   const pageDates = [];
-  for (const match of source.matchAll(/<time\\b[^>]*>/gi)) {
+  for (const match of source.matchAll(/<time\b[^>]*>/gi)) {
     const attrs = attributes(match[0]);
     const date = normalizeDate(attrs.datetime);
     if (date && !pageDates.includes(date)) pageDates.push(date);
@@ -7500,7 +7497,7 @@ async function handleOnDemandTalkResearch(db, env, message) {
               page_dates_basis: saved?.page_dates_basis || null,
               publication_date_unknown: !(saved?.published_at || candidate.published_at),
               publication_date_basis: saved?.publication_date_basis || (candidate.published_at ? "search_result_metadata" : null),
-              official_domain: Boolean(candidate.official_domain) || /(^|\\.)(laliga\\.com|rfef\\.es)$/.test(String(row.source_host || "").toLowerCase().replace(/^www\\./, "")),
+              official_domain: Boolean(candidate.official_domain) || /(^|\.)(laliga\.com|rfef\.es)$/.test(String(duplicateRow.source_host || "").toLowerCase().replace(/^www\./, "")),
               verification_status: "unverified",
               retrieved_text: String(duplicateRow.content || "").slice(0, 5500)
             });
@@ -7525,7 +7522,7 @@ async function handleOnDemandTalkResearch(db, env, message) {
         page_dates_basis: saved?.page_dates_basis || null,
         publication_date_unknown: !(saved?.published_at || candidate.published_at),
         publication_date_basis: saved?.publication_date_basis || (candidate.published_at ? "search_result_metadata" : null),
-        official_domain: Boolean(candidate.official_domain) || /(^|\\.)(laliga\\.com|rfef\\.es)$/.test(String(row.source_host || "").toLowerCase().replace(/^www\\./, "")),
+        official_domain: Boolean(candidate.official_domain) || /(^|\.)(laliga\.com|rfef\.es)$/.test(String(row.source_host || "").toLowerCase().replace(/^www\./, "")),
         verification_status: "unverified",
         retrieved_text: String(row.content || "").slice(0, 5500)
       });
@@ -7548,7 +7545,7 @@ async function handleOnDemandTalkResearch(db, env, message) {
       provider: candidate.provider,
       published_at: candidate.published_at || null,
       publication_date_unknown: Boolean(candidate.publication_date_unknown),
-      official_domain: Boolean(candidate.official_domain) || /(^|\\.)(laliga\\.com|rfef\\.es)$/.test(String(row.source_host || "").toLowerCase().replace(/^www\\./, "")),
+      official_domain: Boolean(candidate.official_domain),
       status: "unverified_search_result"
     })),
     source_count: sources.length, sources, retrieval_attempts,
@@ -7769,7 +7766,7 @@ async function handleTalk(request, env, db) {
       },
       conversation_saved: true,
       conversation_saved_to_memory: false,
-      web_research: { attempted: Boolean(webResearch.attempted), query: webResearch.query || null, research_id: webResearch.research_id || null, source_count: Number(webResearch.source_count || 0), reason: webResearch.reason || null, providers: (webResearch.providers || []).map(provider => ({ name: provider.name, query: provider.query || null, attempted: Boolean(provider.attempted), http_status: provider.http_status ?? null, results_found: Number(provider.results_found || 0), rejected_irrelevant: Number(provider.rejected_irrelevant || 0), error: provider.error || null })), retrieval_attempts: (webResearch.retrieval_attempts || []).map(item => ({ title: item.title, url: item.url, host: item.host, search_provider: item.search_provider, attempted: Boolean(item.attempted), http_status: item.http_status ?? null, retrieval_status: item.retrieval_status || "unknown", handler_status: item.handler_status ?? null, reason: item.reason || null })), search_candidates: (webResearch.search_candidates || []).map(candidate => ({ title: candidate.title, url: candidate.url, description: candidate.description, provider: candidate.provider, published_at: candidate.published_at || null, publication_date_unknown: Boolean(candidate.publication_date_unknown), official_domain: Boolean(candidate.official_domain) || /(^|\\.)(laliga\\.com|rfef\\.es)$/.test(String(row.source_host || "").toLowerCase().replace(/^www\\./, "")), status: candidate.status || "unverified_search_result" })), sources: (webResearch.sources || []).map(source => ({ title: source.title, url: source.url, host: source.host, status: source.status, search_provider: source.search_provider || null, official_domain: Boolean(source.official_domain), published_at: source.published_at || null, publication_date_basis: source.publication_date_basis || null, page_dates: source.page_dates || [], page_dates_basis: source.page_dates_basis || null, verification_status: source.verification_status || "unverified" })) },
+      web_research: { attempted: Boolean(webResearch.attempted), query: webResearch.query || null, research_id: webResearch.research_id || null, source_count: Number(webResearch.source_count || 0), reason: webResearch.reason || null, providers: (webResearch.providers || []).map(provider => ({ name: provider.name, query: provider.query || null, attempted: Boolean(provider.attempted), http_status: provider.http_status ?? null, results_found: Number(provider.results_found || 0), rejected_irrelevant: Number(provider.rejected_irrelevant || 0), error: provider.error || null })), retrieval_attempts: (webResearch.retrieval_attempts || []).map(item => ({ title: item.title, url: item.url, host: item.host, search_provider: item.search_provider, attempted: Boolean(item.attempted), http_status: item.http_status ?? null, retrieval_status: item.retrieval_status || "unknown", handler_status: item.handler_status ?? null, reason: item.reason || null })), search_candidates: (webResearch.search_candidates || []).map(candidate => ({ title: candidate.title, url: candidate.url, description: candidate.description, provider: candidate.provider, published_at: candidate.published_at || null, publication_date_unknown: Boolean(candidate.publication_date_unknown), official_domain: Boolean(candidate.official_domain), status: candidate.status || "unverified_search_result" })), sources: (webResearch.sources || []).map(source => ({ title: source.title, url: source.url, host: source.host, status: source.status, search_provider: source.search_provider || null, official_domain: Boolean(source.official_domain), published_at: source.published_at || null, publication_date_basis: source.publication_date_basis || null, page_dates: source.page_dates || [], page_dates_basis: source.page_dates_basis || null, verification_status: source.verification_status || "unverified" })) },
       message_id: userMessageId
     });
   } catch (error) {
