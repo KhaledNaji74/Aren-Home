@@ -449,7 +449,7 @@ test("on-demand diagnostics separate publisher HTTP status from handler status",
 
 test("latest LaLiga research directly attempts the canonical official Matchday 38 page", () => {
   const start = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
-  const end = worker.indexOf("\\nasync function handleTalk", start);
+  const end = worker.indexOf("\nasync function handleTalk", start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const research = worker.slice(start, end);
