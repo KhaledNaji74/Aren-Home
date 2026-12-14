@@ -462,7 +462,7 @@ test("official event pages can satisfy freshness using dated event elements with
   const researchEnd = worker.indexOf("\nasync function handleTalk", researchStart);
   const research = worker.slice(researchStart, researchEnd);
   assert.match(research, /page_dates: saved\?\.page_dates \|\| \[\]/);
-  assert.match(research, /laliga\.com\|rfef\.es/);
+  assert.ok(research.includes(String.raw`laliga\.com|rfef\.es`));
   assert.match(research, /gameweek-38/);
 
   const talkStart = worker.indexOf("async function handleTalk(request, env, db) {");
