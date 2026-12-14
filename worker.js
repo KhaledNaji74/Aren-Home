@@ -3155,6 +3155,61 @@ function readableResearchText(body, contentType) {
     .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
 }
 
+function extractPublisherPublicationDate(html) {
+  const source = String(html || "");
+  const normalizeDate = value => {
+    const candidate = String(value || "").trim();
+    if (!candidate || candidate.length > 100) return null;
+    const timestamp = Date.parse(candidate);
+    if (!Number.isFinite(timestamp)) return null;
+    const date = new Date(timestamp);
+    if (date.getUTCFullYear() < 1990 || date.getUTCFullYear() > new Date().getUTCFullYear() + 1) return null;
+    return date.toISOString();
+  };
+  const attributes = tag => {
+    const result = {};
+    for (const match of tag.matchAll(/([\\w:-]+)\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/g)) {
+      result[String(match[1]).toLowerCase()] = match[2] ?? match[3] ?? match[4] ?? "";
+    }
+    return result;
+  };
+  const preferredMeta = new Set([
+    "article:published_time", "og:published_time", "datepublished",
+    "citation_publication_date", "dc.date", "dc.date.issued", "date"
+  ]);
+  for (const match of source.matchAll(/<meta\\b[^>]*>/gi)) {
+    const attrs = attributes(match[0]);
+    const key = String(attrs.property || attrs.name || attrs.itemprop || "").toLowerCase();
+    if (!preferredMeta.has(key)) continue;
+    const date = normalizeDate(attrs.content);
+    if (date) return { published_at: date, publication_date_basis: "publisher_page_metadata:" + key };
+  }
+  for (const match of source.matchAll(/<script\\b[^>]*type\\s*=\\s*["']application\\/ld\\+json["'][^>]*>([\\s\\S]*?)<\\/script>/gi)) {
+    try {
+      const parsed = JSON.parse(match[1].replace(/&quot;/gi, '"').trim());
+      const pending = Array.isArray(parsed) ? [...parsed] : [parsed];
+      while (pending.length) {
+        const item = pending.shift();
+        if (!item || typeof item !== "object") continue;
+        if (Array.isArray(item)) { pending.push(...item); continue; }
+        const date = normalizeDate(item.datePublished);
+        if (date) return { published_at: date, publication_date_basis: "publisher_page_json_ld:datePublished" };
+        for (const [key, value] of Object.entries(item)) {
+          if (key === "@graph" && value) pending.push(value);
+        }
+      }
+    } catch (_) {}
+  }
+  for (const match of source.matchAll(/<time\\b[^>]*>/gi)) {
+    const attrs = attributes(match[0]);
+    const marker = String(attrs.itemprop || attrs.class || "").toLowerCase();
+    if (!/(datepublished|published)/.test(marker)) continue;
+    const date = normalizeDate(attrs.datetime);
+    if (date) return { published_at: date, publication_date_basis: "publisher_page_time_element" };
+  }
+  return { published_at: null, publication_date_basis: null };
+}
+
 async function handleResearchUrl(db, url) {
   const rawTarget = cleanText(url.searchParams.get("url"));
   if (!rawTarget) return textResponse("Missing url", 400);
@@ -3245,6 +3300,7 @@ async function handleResearchUrl(db, url) {
     let offset = 0;
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
     const rawBody = new TextDecoder("utf-8").decode(bytes);
+    const pagePublicationDate = extractPublisherPublicationDate(rawBody);
     const content = readableResearchText(rawBody, contentType).slice(0, 20000);
     if (!content) return json({ status: "Research source failed.", reason: "No readable text found." }, 422);
 
@@ -3263,6 +3319,8 @@ async function handleResearchUrl(db, url) {
           source_id: existing.id,
           source: target.toString(),
           source_status: existing.status,
+          published_at: pagePublicationDate.published_at,
+          publication_date_basis: pagePublicationDate.publication_date_basis,
           duplicate: true,
           note: "No duplicate source was saved."
         });
@@ -3296,6 +3354,8 @@ async function handleResearchUrl(db, url) {
         source: target.toString(),
         source_host: target.hostname.toLowerCase(),
         source_status: "unverified",
+        published_at: pagePublicationDate.published_at,
+        publication_date_basis: pagePublicationDate.publication_date_basis,
         content_type: contentType,
         characters_saved: content.length,
         duplicate: false,
@@ -3312,6 +3372,8 @@ async function handleResearchUrl(db, url) {
       status: "Research source saved for evaluation.",
       research_id: result.meta?.last_row_id || null,
       source: target.toString(),
+      published_at: pagePublicationDate.published_at,
+      publication_date_basis: pagePublicationDate.publication_date_basis,
       content_type: contentType,
       characters_saved: content.length,
       note: "Retrieved text is unverified evidence, not an established fact or conclusion."
@@ -7404,9 +7466,9 @@ async function handleOnDemandTalkResearch(db, env, message) {
             sources.push({
               title: candidate.title, url: duplicateRow.source_url || candidate.url, host: duplicateRow.source_host, status: duplicateRow.status,
               search_provider: candidate.provider, search_snippet: candidate.description,
-              published_at: candidate.published_at || null,
-              publication_date_unknown: Boolean(candidate.publication_date_unknown),
-              publication_date_basis: "search_result_metadata",
+              published_at: saved?.published_at || candidate.published_at || null,
+              publication_date_unknown: !(saved?.published_at || candidate.published_at),
+              publication_date_basis: saved?.publication_date_basis || (candidate.published_at ? "search_result_metadata" : null),
               official_domain: Boolean(candidate.official_domain),
               verification_status: "unverified",
               retrieved_text: String(duplicateRow.content || "").slice(0, 5500)
@@ -7427,9 +7489,9 @@ async function handleOnDemandTalkResearch(db, env, message) {
       sources.push({
         title: candidate.title, url: row.source_url || candidate.url, host: row.source_host, status: row.status,
         search_provider: candidate.provider, search_snippet: candidate.description,
-        published_at: candidate.published_at || null,
-        publication_date_unknown: Boolean(candidate.publication_date_unknown),
-        publication_date_basis: "search_result_metadata",
+        published_at: saved?.published_at || candidate.published_at || null,
+        publication_date_unknown: !(saved?.published_at || candidate.published_at),
+        publication_date_basis: saved?.publication_date_basis || (candidate.published_at ? "search_result_metadata" : null),
         official_domain: Boolean(candidate.official_domain),
         verification_status: "unverified",
         retrieved_text: String(row.content || "").slice(0, 5500)
