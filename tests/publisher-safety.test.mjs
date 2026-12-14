@@ -373,9 +373,27 @@ test("on-demand research exposes the actual retrieved publisher URL and source m
   const research = worker.slice(researchStart, researchEnd);
   assert.match(research, /url: row\.source_url \|\| candidate\.url/);
   assert.match(research, /published_at: candidate\.published_at \|\| null/);
-  assert.match(research, /publication_date_basis: "search_result_metadata"/);
+  assert.match(research, /publication_date_basis: saved\?\.publication_date_basis \|\| \(candidate\.published_at \? "search_result_metadata" : null\)/);
   assert.match(research, /verification_status: "unverified"/);
   assert.match(research, /official_domain: Boolean\(candidate\.official_domain\)/);
+});
+
+test("publisher page dates take precedence over search-result dates", () => {
+  const helperStart = worker.indexOf("function extractPublisherPublicationDate(html) {");
+  const helperEnd = worker.indexOf("async function handleResearchUrl", helperStart);
+  assert.notEqual(helperStart, -1, "publisher date extractor must exist");
+  assert.notEqual(helperEnd, -1, "publisher date extractor must have a clear end boundary");
+  const helper = worker.slice(helperStart, helperEnd);
+  assert.ok(helper.includes("article:published_time"));
+  assert.ok(helper.includes("datePublished"));
+  assert.ok(helper.includes("publisher_page_metadata"));
+  assert.ok(helper.includes("publisher_page_json_ld"));
+  assert.ok(!helper.includes("dateModified"));
+  const retrievalStart = worker.indexOf("async function handleResearchUrl(db, url) {");
+  const retrievalEnd = worker.indexOf("async function findExistingResearchSource", retrievalStart);
+  const retrieval = worker.slice(retrievalStart, retrievalEnd);
+  assert.ok(retrieval.includes("extractPublisherPublicationDate(rawBody)"));
+  assert.ok(retrieval.includes("published_at: pagePublicationDate.published_at"));
 });
 
 test("talk diagnostics visibly show source URL, publication date, and verification limits", () => {
