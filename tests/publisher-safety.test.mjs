@@ -346,7 +346,8 @@ test("latest web answers fail closed unless a recent dated official candidate pa
   assert.ok(talk.includes("(webResearch.sources || []).some(source => {"));
   assert.ok(talk.includes("source.official_domain"));
   assert.ok(talk.includes("source.published_at"));
-  assert.ok(talk.includes("source.publication_date_unknown"));
+  assert.ok(talk.includes("source.page_dates"));
+  assert.ok(talk.includes("source.official_domain"));
   assert.ok(!talk.includes("source.url === candidate.url"));
   assert.ok(talk.includes("I can't verify the latest result from the sources retrieved in this search"));
   assert.ok(talk.includes("I won't substitute an older season or an undated search snippet"));
@@ -443,4 +444,31 @@ test("on-demand diagnostics separate publisher HTTP status from handler status",
   assert.ok(research.includes("attempt.http_status = saved?.http_status ?? savedResponse.status"));
   assert.ok(research.includes("attempt.handler_status = savedResponse.status"));
   assert.ok(worker.includes("handler_status: item.handler_status ?? null"));
+});
+
+
+test("official event pages can satisfy freshness using dated event elements without mislabelling them as publication dates", () => {
+  const helperStart = worker.indexOf("function extractPublisherPublicationDate(html) {");
+  const helperEnd = worker.indexOf("\\nasync function handleResearchUrl", helperStart);
+  assert.notEqual(helperStart, -1);
+  assert.notEqual(helperEnd, -1);
+  const helper = worker.slice(helperStart, helperEnd);
+  assert.match(helper, /<time\\b/);
+  assert.match(helper, /page_dates: pageDates/);
+  assert.match(helper, /page_dates_basis: pageDates\.length \? "publisher_page_time_elements"/);
+  assert.ok(!helper.includes("dateModified"), "event dates must not be mislabelled as publication dates");
+
+  const researchStart = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
+  const researchEnd = worker.indexOf("\\nasync function handleTalk", researchStart);
+  const research = worker.slice(researchStart, researchEnd);
+  assert.match(research, /page_dates: saved\?\.page_dates \|\| \[\]/);
+  assert.match(research, /laliga\\.com\|rfef\\.es/);
+  assert.match(research, /gameweek-38/);
+
+  const talkStart = worker.indexOf("async function handleTalk(request, env, db) {");
+  const talkEnd = worker.indexOf("\\nfunction talkPage()", talkStart);
+  const talk = worker.slice(talkStart, talkEnd);
+  assert.match(talk, /source\.page_dates/);
+  assert.match(talk, /freshnessDates\.some/);
+  assert.match(talk, /source\.official_domain/);
 });
