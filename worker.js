@@ -3312,9 +3312,21 @@ async function handleResearchUrl(db, url) {
     if (!/(text\/html|text\/plain|application\/json|application\/xml|text\/xml)/i.test(contentType)) {
       return json({ status: "Research source rejected.", reason: "Only text, HTML, JSON, and XML are supported." }, 415);
     }
-    const maxBytes = 200000;
-    if (Number(response.headers.get("content-length") || 0) > maxBytes) {
-      return json({ status: "Research source rejected.", reason: "Source exceeds the 200 KB limit." }, 413);
+    // Official publisher pages can contain substantial application markup and
+    // embedded match data. Permit a bounded 2 MB HTML document while keeping
+    // non-HTML feeds and structured documents at the original 200 KB limit.
+    // The saved, readable text is still reduced to 20,000 characters below.
+    const isHtmlDocument = /text\/html|application\/xhtml\+xml/i.test(contentType);
+    const maxBytes = isHtmlDocument ? 2000000 : 200000;
+    const declaredLength = Number(response.headers.get("content-length") || 0);
+    if (declaredLength > maxBytes) {
+      return json({
+        status: "Research source rejected.",
+        reason: "Source exceeds the retrieval size limit.",
+        content_type: contentType,
+        content_length: declaredLength,
+        max_bytes: maxBytes
+      }, 413);
     }
     const reader = response.body?.getReader();
     if (!reader) return json({ status: "Research source failed.", reason: "No readable response body." }, 502);
@@ -3326,7 +3338,13 @@ async function handleResearchUrl(db, url) {
       totalBytes += part.value.byteLength;
       if (totalBytes > maxBytes) {
         await reader.cancel();
-        return json({ status: "Research source rejected.", reason: "Source exceeds the 200 KB limit." }, 413);
+        return json({
+          status: "Research source rejected.",
+          reason: "Source exceeds the retrieval size limit.",
+          content_type: contentType,
+          bytes_read: totalBytes,
+          max_bytes: maxBytes
+        }, 413);
       }
       chunks.push(part.value);
     }
