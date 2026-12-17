@@ -491,3 +491,18 @@ test("official event pages can satisfy freshness using dated event elements with
   assert.match(talk, /freshnessDates\.some/);
   assert.match(talk, /source\.official_domain/);
 });
+
+
+test("publisher retrieval allows bounded large HTML pages while keeping other sources capped", () => {
+  const start = worker.indexOf("async function handleResearchUrl(db, url) {");
+  const end = worker.indexOf("async function findExistingResearchSource", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const retrieval = worker.slice(start, end);
+  assert.match(retrieval, /const isHtmlDocument = \/text\\/html\|application\\/xhtml\\\+xml\/i\.test\(contentType\)/);
+  assert.match(retrieval, /const maxBytes = isHtmlDocument \? 2000000 : 200000/);
+  assert.match(retrieval, /content_length: declaredLength/);
+  assert.match(retrieval, /bytes_read: totalBytes/);
+  assert.match(retrieval, /max_bytes: maxBytes/);
+  assert.match(retrieval, /slice\(0, 20000\)/);
+});
