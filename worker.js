@@ -3316,7 +3316,8 @@ async function handleResearchUrl(db, url) {
     // embedded match data. Permit a bounded 2 MB HTML document while keeping
     // non-HTML feeds and structured documents at the original 200 KB limit.
     // The saved, readable text is still reduced to 20,000 characters below.
-    const maxBytes = /text\\/html|application\\/xhtml\\+xml/i.test(contentType) ? 2000000 : 200000;
+    const isHtmlDocument = /text\/html|application\/xhtml\+xml/i.test(contentType);
+    const maxBytes = isHtmlDocument ? 2000000 : 200000;
     const declaredLength = Number(response.headers.get("content-length") || 0);
     if (declaredLength > maxBytes) {
       return json({
