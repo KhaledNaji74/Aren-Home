@@ -456,7 +456,7 @@ test("latest LaLiga research directly attempts the canonical official Matchday 3
   assert.ok(research.includes('https://www.laliga.com/en-ES/laliga-easports/results/'));
   assert.ok(research.includes('"/gameweek-38"'));
   assert.ok(research.includes('provider: "Aren official-source fallback"'));
-  assert.ok(research.includes('candidates.unshift({'));
+  assert.ok(research.includes('candidates.unshift(...officialFallbacks)'));
   assert.ok(research.includes('if (latestIntent && isLaLigaQuery)'));
 });
 
@@ -541,5 +541,5 @@ test("official LaLiga video pages expose their visible publisher date separately
   const helper = worker.slice(start, end);
   assert.match(helper, /publisher_page_visible_publication_date/);
   assert.match(helper, /laliga\.com/);
-  assert.ok(helper.includes("/videos/"));
+  assert.match(helper, /\\\\\/videos\\\\\//);
 });
