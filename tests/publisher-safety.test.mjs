@@ -541,5 +541,5 @@ test("official LaLiga video pages expose their visible publisher date separately
   const helper = worker.slice(start, end);
   assert.match(helper, /publisher_page_visible_publication_date/);
   assert.match(helper, /laliga\.com/);
-  assert.ok(helper.includes(String.raw`/\\/videos\\//`));
+  assert.ok(helper.includes(String.raw`/\/videos\//`));
 });
