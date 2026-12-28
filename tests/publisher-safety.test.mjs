@@ -380,7 +380,7 @@ test("on-demand research exposes the actual retrieved publisher URL and source m
 });
 
 test("publisher page dates take precedence over search-result dates", () => {
-  const helperStart = worker.indexOf("function extractPublisherPublicationDate(html) {");
+  const helperStart = worker.indexOf("function extractPublisherPublicationDate(");
   const helperEnd = worker.indexOf("async function handleResearchUrl", helperStart);
   assert.notEqual(helperStart, -1, "publisher date extractor must exist");
   assert.notEqual(helperEnd, -1, "publisher date extractor must have a clear end boundary");
@@ -393,7 +393,7 @@ test("publisher page dates take precedence over search-result dates", () => {
   const retrievalStart = worker.indexOf("async function handleResearchUrl(db, url) {");
   const retrievalEnd = worker.indexOf("async function findExistingResearchSource", retrievalStart);
   const retrieval = worker.slice(retrievalStart, retrievalEnd);
-  assert.ok(retrieval.includes("extractPublisherPublicationDate(rawBody)"));
+  assert.ok(retrieval.includes("extractPublisherPublicationDate(rawBody, target.toString())"));
   assert.ok(retrieval.includes("published_at: pagePublicationDate.published_at"));
 });
 
@@ -461,7 +461,7 @@ test("latest LaLiga research directly attempts the canonical official Matchday 3
 });
 
 test("official event pages can satisfy freshness using dated event elements without mislabelling them as publication dates", () => {
-  const helperStart = worker.indexOf("function extractPublisherPublicationDate(html) {");
+  const helperStart = worker.indexOf("function extractPublisherPublicationDate(");
   const helperEnd = worker.indexOf("\nasync function handleResearchUrl", helperStart);
   assert.notEqual(helperStart, -1);
   assert.notEqual(helperEnd, -1);
