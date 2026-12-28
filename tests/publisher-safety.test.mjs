@@ -510,36 +510,36 @@ test("publisher retrieval allows bounded large HTML pages while keeping other so
 
 test("LaLiga latest-season retrieval uses the official champion announcement and final matchday page", () => {
   const start = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
-  const end = worker.indexOf("\\nasync function handleTalk", start);
+  const end = worker.indexOf("\nasync function handleTalk", start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const research = worker.slice(start, end);
   assert.match(research, /fc-barcelona-campeon-de-laliga-ea-sports-/);
   assert.match(research, /officialChampionUrl/);
   assert.match(research, /officialResultsUrl/);
-  assert.match(research, /candidates\\.unshift\\(\\.\\.\\.officialFallbacks\\)/);
+  assert.match(research, /candidates\.unshift\(\.\.\.officialFallbacks\)/);
   assert.match(research, /supports_latest_laliga_champion: latestIntent && isLaLigaQuery && assessLaLigaChampionEvidence/);
 });
 
 test("LaLiga champion verification requires the retrieved page to name the club, title and season", () => {
   const start = worker.indexOf("function assessLaLigaChampionEvidence(");
-  const end = worker.indexOf("\\nasync function handleOnDemandTalkResearch", start);
+  const end = worker.indexOf("\nasync function handleOnDemandTalkResearch", start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const helper = worker.slice(start, end);
   assert.match(helper, /hasSeason/);
   assert.match(helper, /hasBarcelona/);
   assert.match(helper, /hasChampion/);
-  assert.match(worker, /latestLaLigaFactRequest && !source\\.supports_latest_laliga_champion/);
+  assert.match(worker, /latestLaLigaFactRequest && !source\.supports_latest_laliga_champion/);
 });
 
 test("official LaLiga video pages expose their visible publisher date separately from fixture dates", () => {
   const start = worker.indexOf("function extractPublisherPublicationDate(");
-  const end = worker.indexOf("\\nasync function handleResearchUrl", start);
+  const end = worker.indexOf("\nasync function handleResearchUrl", start);
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const helper = worker.slice(start, end);
   assert.match(helper, /publisher_page_visible_publication_date/);
-  assert.match(helper, /laliga\\\\\\.com/);
-  assert.match(helper, /\\\\videos/);
+  assert.match(helper, /laliga\.com/);
+  assert.match(helper, /\\/videos/);
 });
