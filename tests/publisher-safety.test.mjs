@@ -363,7 +363,7 @@ test("latest LaLiga searches include deterministic official league and federatio
   assert.ok(research.includes("site:laliga.com LaLiga"));
   assert.ok(research.includes("site:rfef.es FC Barcelona LaLiga"));
   assert.match(research, /leagueOfficialMatch/);
-  assert.ok(research.includes("candidate.official_domain && candidate.published_at"));
+  assert.ok(research.includes("candidate.authoritative_domain && candidate.published_at"));
 });
 
 test("on-demand research exposes the actual retrieved publisher URL and source metadata", () => {
