@@ -7339,6 +7339,24 @@ function assessLaLigaChampionEvidence(text, season) {
   return Boolean(hasSeason && hasBarcelona && hasChampion);
 }
 
+
+function isRecognizedResearchPublisher(hostname) {
+  const host = String(hostname || "").toLowerCase().replace(/^www\./, "");
+  const domains = [
+    "reuters.com", "apnews.com", "bbc.com", "bbc.co.uk", "theguardian.com",
+    "nytimes.com", "washingtonpost.com", "cnbc.com", "bloomberg.com", "ft.com",
+    "aljazeera.com", "npr.org", "pbs.org", "cbsnews.com", "nbcnews.com",
+    "usatoday.com", "axios.com", "politico.com", "variety.com",
+    "hollywoodreporter.com", "deadline.com", "indiewire.com", "screendaily.com",
+    "screenrant.com", "collider.com", "the-numbers.com", "boxofficemojo.com",
+    "rottentomatoes.com", "theverge.com", "techcrunch.com", "arstechnica.com",
+    "wired.com", "engadget.com", "cnet.com", "zdnet.com", "tomshardware.com",
+    "nature.com", "science.org", "sciencedirect.com", "nejm.org", "thelancet.com",
+    "who.int", "cdc.gov", "nih.gov", "europa.eu", "gov.uk", "gov.om"
+  ];
+  return domains.some(domain => host === domain || host.endsWith("." + domain));
+}
+
 async function handleOnDemandTalkResearch(db, env, message) {
   const model = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
   const empty = { attempted: false, reason: "The question does not require current external information.", sources: [] };
@@ -7390,7 +7408,7 @@ async function handleOnDemandTalkResearch(db, env, message) {
     return { ...empty, reason: "Workers AI is unavailable and no explicit web-search request was detected." };
   }
 
-  const latestIntent = /\b(latest|most recent(?:ly)?|current|newest|last completed|who won|champion|champions)\b/i.test(originalQuestion);
+  const latestIntent = /\b(latest|most recent(?:ly)?|current|newest|newly released|recently released|last completed|who won|champion|champions)\b/i.test(originalQuestion);
   const baseQuery = cleanText(decision?.query).slice(0, 140);
   if (decision?.search !== true || !baseQuery) {
     return { ...empty, reason: cleanText(decision?.reason, empty.reason).slice(0, 220) };
@@ -7500,6 +7518,7 @@ async function handleOnDemandTalkResearch(db, env, message) {
           const isAccountHost = /(^|\.)(microsoft\.com|outlook\.com|live\.com|office\.com|mysignins\.microsoftonline\.com)$/.test(host);
           const looksLikeLogin = /\b(sign[ -]?in|log[ -]?in|account|mailbox|office 365)\b/i.test(title + " " + checked.url.pathname);
           const official = /(^|\.)(laliga|rfef|fcbarcelona|realmadrid|uefa|fifa)\.(com|es|org|net)$/.test(host);
+          const authoritative = official || isRecognizedResearchPublisher(host);
           const leagueOfficialMatch = latestIntent && isLaLigaQuery &&
             /(^|\.)(laliga\.com|rfef\.es)$/.test(host) &&
             /\b(la\s*liga|laliga|barcelona|champion|champions|campeon|campeones|season|2025|2026)\b/i.test(candidateText);
@@ -7509,16 +7528,16 @@ async function handleOnDemandTalkResearch(db, env, message) {
           }
           const ageDays = publishedAtIso ? (Date.now() - Date.parse(publishedAtIso)) / 86400000 : null;
           if (latestIntent && ageDays !== null && ageDays > 548) continue;
-          candidates.push({ title, url: checked.url.toString(), description, provider: provider.name, published_at: publishedAtIso, publication_date_unknown: !publishedAtIso, official_domain: official });
+          candidates.push({ title, url: checked.url.toString(), description, provider: provider.name, published_at: publishedAtIso, publication_date_unknown: !publishedAtIso, official_domain: official, authoritative_domain: authoritative });
         }
         candidates.sort((a, b) => {
-          if (latestIntent && a.official_domain !== b.official_domain) return Number(b.official_domain) - Number(a.official_domain);
+          if (latestIntent && a.authoritative_domain !== b.authoritative_domain) return Number(b.authoritative_domain) - Number(a.authoritative_domain);
           const aTime = a.published_at ? Date.parse(a.published_at) : 0;
           const bTime = b.published_at ? Date.parse(b.published_at) : 0;
           return bTime - aTime;
         });
         const hasDatedOfficialCandidate = candidates.some(candidate =>
-          candidate.official_domain && candidate.published_at && !candidate.publication_date_unknown
+          candidate.authoritative_domain && candidate.published_at && !candidate.publication_date_unknown
         );
         if (candidates.length >= 4 && (!latestIntent || hasDatedOfficialCandidate)) break;
       } catch (error) {
@@ -7526,7 +7545,7 @@ async function handleOnDemandTalkResearch(db, env, message) {
       }
     }
     const hasDatedOfficialCandidate = candidates.some(candidate =>
-      candidate.official_domain && candidate.published_at && !candidate.publication_date_unknown
+      candidate.authoritative_domain && candidate.published_at && !candidate.publication_date_unknown
     );
     if (candidates.length >= 4 && (!latestIntent || hasDatedOfficialCandidate)) break;
   }
@@ -7627,6 +7646,7 @@ async function handleOnDemandTalkResearch(db, env, message) {
               publication_date_unknown: !(saved?.published_at || candidate.published_at),
               publication_date_basis: saved?.publication_date_basis || (candidate.published_at ? "search_result_metadata" : null),
               official_domain: Boolean(candidate.official_domain) || /(^|\.)(laliga\.com|rfef\.es)$/.test(String(duplicateRow.source_host || "").toLowerCase().replace(/^www\./, "")),
+              authoritative_domain: Boolean(candidate.authoritative_domain) || isRecognizedResearchPublisher(duplicateRow.source_host),
               verification_status: "unverified",
               retrieved_text: String(duplicateRow.content || "").slice(0, 5500),
               supports_latest_laliga_champion: latestIntent && isLaLigaQuery && assessLaLigaChampionEvidence(duplicateRow.content, completedSeason)
@@ -7653,6 +7673,7 @@ async function handleOnDemandTalkResearch(db, env, message) {
         publication_date_unknown: !(saved?.published_at || candidate.published_at),
         publication_date_basis: saved?.publication_date_basis || (candidate.published_at ? "search_result_metadata" : null),
         official_domain: Boolean(candidate.official_domain) || /(^|\.)(laliga\.com|rfef\.es)$/.test(String(row.source_host || "").toLowerCase().replace(/^www\./, "")),
+        authoritative_domain: Boolean(candidate.authoritative_domain) || isRecognizedResearchPublisher(row.source_host),
         verification_status: "unverified",
         retrieved_text: String(row.content || "").slice(0, 5500),
         supports_latest_laliga_champion: latestIntent && isLaLigaQuery && assessLaLigaChampionEvidence(row.content, completedSeason)
@@ -7701,6 +7722,7 @@ async function handleOnDemandTalkResearch(db, env, message) {
       published_at: candidate.published_at || null,
       publication_date_unknown: Boolean(candidate.publication_date_unknown),
       official_domain: Boolean(candidate.official_domain),
+      authoritative_domain: Boolean(candidate.authoritative_domain),
       status: "unverified_search_result"
     })),
     source_count: sources.length, sources, retrieval_attempts,
@@ -7872,8 +7894,8 @@ async function handleTalk(request, env, db) {
     // Fail closed on latest-fact requests unless a recent dated official result
     // was also retrieved as a page. Search snippets alone cannot support a
     // definitive answer, even if the language model produces a confident one.
-    const latestFactRequest = /\b(latest|most recent(?:ly)?|current|newest|last completed|most recently completed)\b/i.test(message)
-      && /\b(search|web|season|winner|won|champion|standings|result)\b/i.test(message);
+    const latestFactRequest = /\b(latest|most recent(?:ly)?|current|newest|newly released|recently released|last completed|most recently completed)\b/i.test(message)
+      && /\b(search|web|season|winner|won|champion|standings|result|release(?:d)?|movie|movies|film|films|product|version|update|news|event|price|election|president|technology)\b/i.test(message);
     const currentResearchTime = Date.now();
     const latestLaLigaFactRequest = latestFactRequest && /\b(?:la\s*liga|laliga)\b/i.test(message);
     // A source in webResearch.sources is a publisher page that was actually
@@ -7881,7 +7903,7 @@ async function handleTalk(request, env, db) {
     // search_candidates by URL: redirects can change the final URL, and the
     // retrieved candidate may be beyond the two diagnostic preview entries.
     const latestAnswerHasOfficialPage = (webResearch.sources || []).some(source => {
-      if (!source.official_domain) return false;
+      if (!source.authoritative_domain && !source.official_domain) return false;
       // For LaLiga winner claims, require the retrieved publisher text itself
       // to name Barcelona as champion of the requested completed season.
       if (latestLaLigaFactRequest && !source.supports_latest_laliga_champion) return false;
@@ -7925,7 +7947,7 @@ async function handleTalk(request, env, db) {
       },
       conversation_saved: true,
       conversation_saved_to_memory: false,
-      web_research: { attempted: Boolean(webResearch.attempted), query: webResearch.query || null, research_id: webResearch.research_id || null, source_count: Number(webResearch.source_count || 0), reason: webResearch.reason || null, providers: (webResearch.providers || []).map(provider => ({ name: provider.name, query: provider.query || null, attempted: Boolean(provider.attempted), http_status: provider.http_status ?? null, results_found: Number(provider.results_found || 0), rejected_irrelevant: Number(provider.rejected_irrelevant || 0), error: provider.error || null })), retrieval_attempts: (webResearch.retrieval_attempts || []).map(item => ({ title: item.title, url: item.url, host: item.host, search_provider: item.search_provider, attempted: Boolean(item.attempted), http_status: item.http_status ?? null, retrieval_status: item.retrieval_status || "unknown", handler_status: item.handler_status ?? null, reason: item.reason || null })), search_candidates: (webResearch.search_candidates || []).map(candidate => ({ title: candidate.title, url: candidate.url, description: candidate.description, provider: candidate.provider, published_at: candidate.published_at || null, publication_date_unknown: Boolean(candidate.publication_date_unknown), official_domain: Boolean(candidate.official_domain), status: candidate.status || "unverified_search_result" })), latest_laliga_evidence: webResearch.latest_laliga_evidence || null, sources: (webResearch.sources || []).map(source => ({ title: source.title, url: source.url, host: source.host, status: source.status, search_provider: source.search_provider || null, official_domain: Boolean(source.official_domain), published_at: source.published_at || null, publication_date_basis: source.publication_date_basis || null, page_dates: source.page_dates || [], page_dates_basis: source.page_dates_basis || null, verification_status: source.verification_status || "unverified", supports_latest_laliga_champion: Boolean(source.supports_latest_laliga_champion) })) },
+      web_research: { attempted: Boolean(webResearch.attempted), query: webResearch.query || null, research_id: webResearch.research_id || null, source_count: Number(webResearch.source_count || 0), reason: webResearch.reason || null, providers: (webResearch.providers || []).map(provider => ({ name: provider.name, query: provider.query || null, attempted: Boolean(provider.attempted), http_status: provider.http_status ?? null, results_found: Number(provider.results_found || 0), rejected_irrelevant: Number(provider.rejected_irrelevant || 0), error: provider.error || null })), retrieval_attempts: (webResearch.retrieval_attempts || []).map(item => ({ title: item.title, url: item.url, host: item.host, search_provider: item.search_provider, attempted: Boolean(item.attempted), http_status: item.http_status ?? null, retrieval_status: item.retrieval_status || "unknown", handler_status: item.handler_status ?? null, reason: item.reason || null })), search_candidates: (webResearch.search_candidates || []).map(candidate => ({ title: candidate.title, url: candidate.url, description: candidate.description, provider: candidate.provider, published_at: candidate.published_at || null, publication_date_unknown: Boolean(candidate.publication_date_unknown), official_domain: Boolean(candidate.official_domain), authoritative_domain: Boolean(candidate.authoritative_domain), status: candidate.status || "unverified_search_result" })), latest_laliga_evidence: webResearch.latest_laliga_evidence || null, sources: (webResearch.sources || []).map(source => ({ title: source.title, url: source.url, host: source.host, status: source.status, search_provider: source.search_provider || null, official_domain: Boolean(source.official_domain), authoritative_domain: Boolean(source.authoritative_domain), published_at: source.published_at || null, publication_date_basis: source.publication_date_basis || null, page_dates: source.page_dates || [], page_dates_basis: source.page_dates_basis || null, verification_status: source.verification_status || "unverified", supports_latest_laliga_champion: Boolean(source.supports_latest_laliga_champion) })) },
       message_id: userMessageId
     });
   } catch (error) {
