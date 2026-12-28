@@ -293,7 +293,7 @@ test("latest on-demand search continues until a dated official candidate is foun
   assert.notEqual(end, -1);
   const research = worker.slice(start, end);
   assert.ok(research.includes("const hasDatedOfficialCandidate = candidates.some(candidate =>"));
-  assert.ok(research.includes("candidate.official_domain && candidate.published_at && !candidate.publication_date_unknown"));
+  assert.ok(research.includes("candidate.authoritative_domain && candidate.published_at && !candidate.publication_date_unknown"));
   assert.ok(research.includes("candidates.length >= 4 && (!latestIntent || hasDatedOfficialCandidate)"));
   assert.ok(research.includes("for (const candidate of candidates.slice(0, maxPublisherRetrievalAttempts))"));
 });
@@ -542,4 +542,41 @@ test("official LaLiga video pages expose their visible publisher date separately
   assert.match(helper, /publisher_page_visible_publication_date/);
   assert.match(helper, /laliga\.com/);
   assert.ok(helper.includes(String.raw`/\/videos\//`));
+});
+
+
+test("on-demand latest research recognizes reputable publishers across subject areas", () => {
+  const helperStart = worker.indexOf("function isRecognizedResearchPublisher(hostname) {");
+  const researchStart = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
+  assert.notEqual(helperStart, -1, "cross-topic publisher classifier must exist");
+  assert.ok(helperStart < researchStart, "publisher classifier must be available to on-demand research");
+  const helper = worker.slice(helperStart, researchStart);
+  for (const domain of [
+    "reuters.com", "apnews.com", "variety.com", "hollywoodreporter.com",
+    "deadline.com", "theverge.com", "techcrunch.com", "nature.com"
+  ]) assert.ok(helper.includes(domain), "missing trusted publisher domain: " + domain);
+  assert.match(helper, /host\.endsWith\("\." \+ domain\)/);
+});
+
+test("latest released movies are treated as a freshness-sensitive research request", () => {
+  const talkStart = worker.indexOf("async function handleTalk(request, env, db) {");
+  const talkEnd = worker.indexOf("\nfunction talkPage()", talkStart);
+  assert.notEqual(talkStart, -1);
+  assert.notEqual(talkEnd, -1);
+  const talk = worker.slice(talkStart, talkEnd);
+  assert.match(talk, /newly released\|recently released/);
+  assert.match(talk, /release\(\?:d\)\?\|movie\|movies\|film\|films/);
+  assert.match(talk, /source\.authoritative_domain/);
+});
+
+test("on-demand latest-source selection ranks and records authoritative publishers", () => {
+  const start = worker.indexOf("async function handleOnDemandTalkResearch(db, env, message) {");
+  const end = worker.indexOf("\nasync function handleTalk(request, env, db) {", start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const research = worker.slice(start, end);
+  assert.match(research, /const authoritative = official \|\| isRecognizedResearchPublisher\(host\)/);
+  assert.match(research, /a\.authoritative_domain !== b\.authoritative_domain/);
+  assert.match(research, /candidate\.authoritative_domain && candidate\.published_at/);
+  assert.match(research, /authoritative_domain: Boolean\(candidate\.authoritative_domain\)/);
 });
