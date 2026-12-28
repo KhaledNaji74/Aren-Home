@@ -3155,7 +3155,7 @@ function readableResearchText(body, contentType) {
     .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
 }
 
-function extractPublisherPublicationDate(html) {
+function extractPublisherPublicationDate(html, sourceUrl = "") {
   const source = String(html || "");
   const normalizeDate = value => {
     const candidate = String(value || "").trim();
@@ -3202,8 +3202,11 @@ function extractPublisherPublicationDate(html) {
             publication = { published_at: date, publication_date_basis: "publisher_page_json_ld:datePublished" };
             break;
           }
-          for (const [key, value] of Object.entries(item)) {
-            if (key === "@graph" && value) pending.push(value);
+          // Walk the complete JSON-LD object graph. Publisher pages often
+          // nest datePublished inside mainEntity, about, or itemListElement,
+          // not only inside @graph.
+          for (const value of Object.values(item)) {
+            if (value && typeof value === "object") pending.push(value);
           }
         }
         if (publication) break;
@@ -3237,6 +3240,26 @@ function extractPublisherPublicationDate(html) {
       addPageDate(date.toISOString());
     }
   }
+  // LaLiga's Matchday 38 page can carry fixture dates in its embedded
+  // application state rather than visible <time> elements. On this exact
+  // official results-page shape, extract ISO dates only from the season named
+  // in the URL. These remain event dates, never publication timestamps.
+  try {
+    const parsedUrl = new URL(sourceUrl);
+    const seasonMatch = parsedUrl.hostname.toLowerCase() === "www.laliga.com"
+      ? parsedUrl.pathname.match(/\/results\/(\d{4})-(\d{2})\/gameweek-38\/?$/i)
+      : null;
+    if (seasonMatch) {
+      const startYear = Number(seasonMatch[1]);
+      const endYear = Math.floor(startYear / 100) * 100 + Number(seasonMatch[2]);
+      const isoDates = /\b(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?\b/g;
+      for (const match of source.matchAll(isoDates)) {
+        const year = Number(match[1]);
+        if (year !== startYear && year !== endYear) continue;
+        addPageDate(match[0]);
+      }
+    }
+  } catch (_) {}
   return {
     published_at: publication?.published_at || null,
     publication_date_basis: publication?.publication_date_basis || null,
@@ -3352,7 +3375,7 @@ async function handleResearchUrl(db, url) {
     let offset = 0;
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
     const rawBody = new TextDecoder("utf-8").decode(bytes);
-    const pagePublicationDate = extractPublisherPublicationDate(rawBody);
+    const pagePublicationDate = extractPublisherPublicationDate(rawBody, target.toString());
     const content = readableResearchText(rawBody, contentType).slice(0, 20000);
     if (!content) return json({ status: "Research source failed.", reason: "No readable text found." }, 422);
 
@@ -7497,6 +7520,21 @@ async function handleOnDemandTalkResearch(db, env, message) {
       official_domain: true
     });
   }
+
+  // Search-engine result pages are discovery infrastructure, not publisher
+  // evidence. Never retrieve or save them as candidate sources.
+  const searchEngineHosts = new Set([
+    "search.brave.com", "www.bing.com", "bing.com", "duckduckgo.com",
+    "html.duckduckgo.com", "www.google.com", "google.com", "news.google.com"
+  ]);
+  candidates = candidates.filter(candidate => {
+    try {
+      const url = new URL(candidate.url);
+      return !searchEngineHosts.has(url.hostname.toLowerCase());
+    } catch (_) {
+      return false;
+    }
+  });
 
   if (!candidates.length) return { attempted: true, query, providers, search_candidates: [], reason: "Search providers returned no relevant public results after the original query and one focused retry. Irrelevant or account/sign-in pages were rejected; no source was saved.", sources: [] };
 
