@@ -3218,8 +3218,8 @@ function extractPublisherPublicationDate(html, sourceUrl = "") {
   // on an official LaLiga video page, never as a fixture/event date.
   try {
     const parsedUrl = new URL(sourceUrl);
-    if (/(^|\\.)laliga\\.com$/i.test(parsedUrl.hostname) && /\\/videos\\//i.test(parsedUrl.pathname) && !publication) {
-      const visibleDate = source.match(/\\b(\\d{2})-(\\d{2})-(\\d{4})\\s*\\|\\s*(?:General|Resumen de Partido|Noticia)\\b/i);
+    if (/(^|\.)laliga\.com$/i.test(parsedUrl.hostname) && /\/videos\//i.test(parsedUrl.pathname) && !publication) {
+      const visibleDate = source.match(/\b(\d{2})-(\d{2})-(\d{4})\s*\|\s*(?:General|Resumen de Partido|Noticia)\b/i);
       if (visibleDate) {
         const [, day, month, year] = visibleDate;
         const isoDate = normalizeDate(year + "-" + month + "-" + day);
@@ -7328,14 +7328,14 @@ async function handleTalkHistory(db, url) {
 
 
 function assessLaLigaChampionEvidence(text, season) {
-  const normalized = String(text || "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase();
-  const seasonStart = String(season || "").match(/^(\\d{4})-(\\d{2})$/);
+  const normalized = String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const seasonStart = String(season || "").match(/^(\d{4})-(\d{2})$/);
   const seasonForms = seasonStart
     ? [seasonStart[0], seasonStart[1] + "/" + seasonStart[2], seasonStart[1] + "/" + String(Number(seasonStart[1]) + 1)]
     : [String(season || "")];
   const hasSeason = seasonForms.some(value => value && normalized.includes(value));
-  const hasBarcelona = /\\b(?:fc\\s+)?barcelona\\b/.test(normalized);
-  const hasChampion = /\\b(?:campeon|champion|champions|championne)\\b/.test(normalized);
+  const hasBarcelona = /\b(?:fc\s+)?barcelona\b/.test(normalized);
+  const hasChampion = /\b(?:campeon|champion|champions|championne)\b/.test(normalized);
   return Boolean(hasSeason && hasBarcelona && hasChampion);
 }
 
