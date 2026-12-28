@@ -7671,8 +7671,8 @@ async function handleOnDemandTalkResearch(db, env, message) {
   const finalMatchdaySource = sources.find(source => {
     try {
       const parsed = new URL(source.url);
-      return /(^|\\.)laliga\\.com$/i.test(parsed.hostname)
-        && /\\/results\\/\\d{4}-\\d{2}\\/gameweek-38\\/?$/i.test(parsed.pathname);
+      return /(^|\.)laliga\.com$/i.test(parsed.hostname)
+        && /\/results\/\d{4}-\d{2}\/gameweek-38\/?$/i.test(parsed.pathname);
     } catch (_) {
       return false;
     }
