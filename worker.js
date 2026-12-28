@@ -7875,7 +7875,7 @@ async function handleTalk(request, env, db) {
     const latestFactRequest = /\b(latest|most recent(?:ly)?|current|newest|last completed|most recently completed)\b/i.test(message)
       && /\b(search|web|season|winner|won|champion|standings|result)\b/i.test(message);
     const currentResearchTime = Date.now();
-    const latestLaLigaFactRequest = latestFactRequest && /\\b(?:la\\s*liga|laliga)\\b/i.test(message);
+    const latestLaLigaFactRequest = latestFactRequest && /\b(?:la\s*liga|laliga)\b/i.test(message);
     // A source in webResearch.sources is a publisher page that was actually
     // retrieved. Match its own discovery metadata instead of joining against
     // search_candidates by URL: redirects can change the final URL, and the
