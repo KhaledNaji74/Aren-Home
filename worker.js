@@ -7535,7 +7535,7 @@ async function handleOnDemandTalkResearch(db, env, message) {
   // LaLiga evidence. Retrieve the league's explicit champion announcement first,
   // then Matchday 38 results to establish the date of the final standings.
   if (latestIntent && isLaLigaQuery) {
-    const officialChampionUrl = "https://www.laliga.com/videos/fc-barcelona-campeon-de-laliga-ea-sports-" + completedSeason.replace("-", "-");
+    const officialChampionUrl = "https://www.laliga.com/videos/fc-barcelona-campeon-de-laliga-ea-sports-" + completedSeason;
     const officialResultsUrl = "https://www.laliga.com/en-ES/laliga-easports/results/" + completedSeason + "/gameweek-38";
     const officialFallbacks = [
       {
@@ -7668,9 +7668,15 @@ async function handleOnDemandTalkResearch(db, env, message) {
   }
 
   const championEvidenceSource = sources.find(source => source.supports_latest_laliga_champion);
-  const finalMatchdaySource = sources.find(source =>
-    /\\/results\\/\\d{4}-\\d{2}\\/gameweek-38\\/?$/i.test(String(source.url || ""))
-  );
+  const finalMatchdaySource = sources.find(source => {
+    try {
+      const parsed = new URL(source.url);
+      return /(^|\\.)laliga\\.com$/i.test(parsed.hostname)
+        && /\\/results\\/\\d{4}-\\d{2}\\/gameweek-38\\/?$/i.test(parsed.pathname);
+    } catch (_) {
+      return false;
+    }
+  });
   const finalStandingsDates = (finalMatchdaySource?.page_dates || [])
     .map(value => new Date(value))
     .filter(value => Number.isFinite(value.getTime()) && value.getTime() <= Date.now())
